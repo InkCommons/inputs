@@ -10,6 +10,10 @@ At startup the prototype downloads the public InkCommons demo engine and model f
 
 ## Android prototype
 
-The experimental input method in `android/` embeds the same sheet. See [android/README.md](android/README.md) for build, installation, privacy and limitations. It is not a production keyboard.
+The experimental input method in `android/` provides a native Kotlin writing surface and uses the existing recognition engine. See [android/README.md](android/README.md) for build, installation, privacy and limitations. It is not a production keyboard.
+
+![Android prototype showing the synthetic word bonjour on Seyès paper](docs/screenshots/android-kotlin-synthetic.png)
+
+The screenshot was captured on a Pixel using the generated `ecole-bonjour` fixture from [InkCommons Recognition](https://github.com/InkCommons/recognition/blob/ca27cf7a3e54502308ba87225b5e4c3daf58a3ea/eval/fixtures/ecole-bonjour.inkml) (InkCommons Cursive 0.1.0, seed 7); it contains no contributor handwriting. The system status icons were temporarily hidden for the capture.
 
 The recognition model is a research preview and must be checked by the user. Models and dependencies have their own licensing and provenance; do not promote new weights without validation and a pinned version.
