@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'org.inkcommons.inputs'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.inkcommons.inputs'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '0.1-dev'
+    }
+    sourceSets { main { assets.srcDirs += '../../prototype' } }
+}

@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="InkCommons Inputs (prototype)" android:allowBackup="false" android:usesCleartextTraffic="false">
+        <activity android:name=".TestActivity" android:exported="true" android:label="InkCommons Inputs (prototype)">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity>
+        <service android:name=".InkInputMethod" android:exported="true" android:permission="android.permission.BIND_INPUT_METHOD" android:label="InkCommons handwriting (prototype)">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/input_method" />
+        </service>
+    </application>
+</manifest>

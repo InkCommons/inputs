@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17191b">
+  <title>Write · InkCommons Inputs</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <h1>Handwrite</h1>
+    <p>Write with a finger or stylus. Continue to make room for the rest of your sentence.</p>
+    <div class="navigation" aria-label="Sheet navigation">
+      <button id="back" type="button">← Back</button>
+      <button id="forward" type="button">Continue →</button>
+      <span class="nav-spacer" aria-hidden="true"></span>
+      <a class="system-action" href="https://inputs.inkcommons.invalid/__backspace" aria-label="Delete previous character">⌫</a>
+      <a class="system-action" href="https://inputs.inkcommons.invalid/__space" aria-label="Insert a space">Space</a>
+      <button id="settings-open" type="button" aria-label="Settings">⚙</button>
+    </div>
+    <section id="settings" hidden aria-label="Settings">
+      <h2>Settings</h2>
+      <label class="auto"><input id="auto" type="checkbox"> Advance sheet after writing near the edge</label>
+      <label class="auto"><input id="preview-auto" type="checkbox" checked> Recognize after a pause</label>
+      <label class="auto"><input id="space-after-word" type="checkbox" checked> Add a space after a single word</label>
+      <label for="preview-delay">Pause before recognition</label>
+      <select id="preview-delay"><option value="800">0.8 seconds</option><option value="1200" selected>1.2 seconds</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option></select>
+      <p>Text is inserted when you tap a suggestion.</p>
+      <a id="switch-keyboard" href="https://inputs.inkcommons.invalid/__switch">Switch keyboard</a>
+      <button id="settings-close" type="button">Done</button>
+    </section>
+    <div id="alternatives" aria-label="Alternative readings"></div>
+    <div class="sheet" id="sheet" tabindex="0" aria-label="Scrollable writing sheet">
+      <canvas id="ink" aria-label="Handwriting area"></canvas>
+    </div>
+    <p class="hint">Continue moves the sheet without reading or erasing your ink. Go back to add a mark or make a correction.</p>
+    <div class="actions">
+      <button id="undo" type="button">Undo stroke</button>
+      <button id="clear" type="button">Clear ink</button>
+      <button id="read" class="primary" type="button" disabled>Loading recognition…</button>
+    </div>
+    <p id="status" class="success" role="status" aria-live="polite">Loading the recognition engine and model…</p>
+    <label for="text">Recognized text — check and edit if needed</label>
+    <textarea id="text" rows="3" spellcheck="true"></textarea>
+    <button id="copy" type="button">Copy text</button>
+    <p class="hint">Prototype: recognition runs in your browser. The engine and model are downloaded at startup; ink is not sent. Closing the page clears its contents.</p>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; background: #17191b; color: #f5eee4; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { max-width: 70rem; margin: auto; padding: 1rem; }
+h1 { margin: .2rem 0; font-size: 1.65rem; }
+p { line-height: 1.4; }
+button { font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+button.primary { background: #f5eee4; color: #181818; font-weight: 700; }
+.navigation, .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0; }
+.nav-spacer { flex: 1 1 auto; }
+.system-action { display: inline-flex; align-items: center; justify-content: center; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
+body:not(.ime) .system-action { display: none; }
+.auto { display: flex; align-items: center; gap: .3rem; font-size: .9rem; font-weight: 400; }
+.auto input { width: 1.15rem; height: 1.15rem; }
+#settings:not([hidden]) { position: fixed; inset: .25rem; z-index: 10; overflow: auto; padding: .6rem; border: 1px solid #929292; border-radius: .4rem; background: #242729; }
+#settings h2 { font-size: 1.1rem; margin: 0 0 .4rem; }
+#settings label { margin: .4rem 0; }
+#settings select { font: inherit; padding: .3rem; }
+#settings p { margin: .4rem 0; }
+#switch-keyboard { display: inline-flex; align-items: center; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
+body:not(.ime) #switch-keyboard { display: none; }
+#alternatives { display: flex; gap: .3rem; overflow-x: auto; margin: .25rem 0; }
+#alternatives:empty { display: none; }
+#alternatives button, #alternatives a { white-space: nowrap; }
+#alternatives a { display: inline-flex; align-items: center; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
+#alternatives [aria-pressed="true"], #alternatives a.recommended { background: #f5eee4; color: #181818; border-color: #f5eee4; font-weight: 700; }
+.sheet { overflow-x: auto; overflow-y: hidden; border: 1px solid #929292; border-radius: .4rem; background: #242729; max-width: 100%; }
+canvas { display: block; touch-action: none; cursor: crosshair; }
+.hint { color: #c9c4bd; font-size: .9rem; }
+label { display: block; font-weight: 600; }
+textarea { display: block; width: 100%; margin: .5rem 0; padding: .65rem; font: inherit; color: inherit; background: #242729; border: 1px solid #929292; border-radius: .4rem; resize: vertical; }
+body.ime main { padding: .25rem; }
+body.ime h1, body.ime main > p:not(#status), body.ime label[for="text"], body.ime #copy { display: none; }
+body.ime .navigation, body.ime .actions { flex-wrap: nowrap; gap: .25rem; margin: .25rem 0; }
+/* Reserve suggestion space so adding/removing candidates never moves the ink. */
+body.ime #alternatives { height: 2rem; }
+body.ime #alternatives:empty { display: flex; visibility: hidden; }
+body.ime .actions #read { margin-left: auto; }
+body.ime button, body.ime #alternatives a, body.ime .system-action { font-size: .8rem; padding: .35rem; min-height: 2rem; }
+body.ime #status { font-size: .8rem; margin: .15rem 0; }
+body.ime textarea { display: none; }
+body.ime #status.success { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+body.ime #status:not(.success) { position: fixed; bottom: .5rem; left: .5rem; right: .5rem; z-index: 20; padding: .5rem; border: 1px solid #929292; border-radius: .4rem; background: #303438; }
+body.ime-landscape main {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  grid-template-areas: 'navigation navigation' 'sheet alternatives' 'actions alternatives';
+  column-gap: .5rem;
+  align-items: start;
+}
+body.ime-landscape .navigation { grid-area: navigation; }
+body.ime-landscape .sheet { grid-area: sheet; width: 100%; }
+body.ime-landscape .actions { grid-area: actions; }
+body.ime-landscape #alternatives { grid-area: alternatives; min-width: 0; }
