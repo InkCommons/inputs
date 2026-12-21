@@ -96,7 +96,7 @@ class WritingPanel(Gtk.Window):
             return False
         self.owner.cancel()
         self.owner.session.begin_stroke()
-        self.owner.invalidate_candidates()
+        self.owner.mark_candidates_stale()
         self.current = [self.point(event)]
         self.canvas.queue_draw()
         return True
@@ -122,6 +122,11 @@ class WritingPanel(Gtk.Window):
             button.connect("clicked", lambda _button, text=value: self.owner.insert(text))
             self.candidates.pack_start(button, False, False, 0)
             button.show()
+
+    def mark_candidates_stale(self):
+        for button in self.candidates.get_children():
+            button.set_sensitive(False)
+            button.set_tooltip_text("Previous reading; recognize again before inserting")
 
 
 class InkEngine(IBus.Engine):
@@ -171,11 +176,12 @@ class InkEngine(IBus.Engine):
         def consume(state):
             if not isinstance(state, dict):
                 return
+            was_ready = self.ready
             self.ready = bool(state.get("ready"))
             error = state.get("error")
             if error:
                 self.panel.status.set_text(error)
-            elif self.ready and not self.busy:
+            elif self.ready and not was_ready:
                 self.panel.status.set_text("")
             result = state.get("result")
             if isinstance(result, dict):
@@ -184,7 +190,10 @@ class InkEngine(IBus.Engine):
                 if self.session.active and generation == self.session.generation:
                     self.candidates = [v for v in result.get("candidates", []) if isinstance(v, str) and v][:4]
                     self.candidate_generation = generation
-                    self.panel.show_candidates(self.candidates)
+                    if self.candidates:
+                        self.panel.show_candidates(self.candidates)
+                    else:
+                        self.panel.mark_candidates_stale()
                     self.panel.status.set_text(result.get("message", "" if self.candidates else "No reading found"))
             if self.ready and self.session.strokes and self.candidate_generation != self.session.generation and not self.busy and not self.panel.current:
                 self.schedule()
@@ -222,6 +231,12 @@ class InkEngine(IBus.Engine):
         self.candidates = []; self.candidate_generation = None
         self.panel.show_candidates([])
 
+    def mark_candidates_stale(self):
+        self.candidates = []; self.candidate_generation = None
+        if self.panel.candidates.get_children():
+            self.panel.status.set_text("Updating reading…")
+        self.panel.mark_candidates_stale()
+
     def stroke_finished(self, stroke):
         self.session.append(stroke); self.schedule()
 
@@ -243,7 +258,10 @@ class InkEngine(IBus.Engine):
         return False
 
     def undo(self):
-        self.session.undo(); self.invalidate_candidates(); self.panel.canvas.queue_draw(); self.schedule()
+        self.session.undo()
+        if self.session.strokes: self.mark_candidates_stale()
+        else: self.invalidate_candidates()
+        self.panel.canvas.queue_draw(); self.schedule()
 
     def clear(self):
         self.cancel(); self.session.clear(); self.invalidate_candidates(); self.panel.canvas.queue_draw()

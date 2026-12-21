@@ -13,6 +13,11 @@ class AssetServerTest(unittest.TestCase):
             with urlopen(server.origin + '/engine.html', timeout=2) as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn(b'engine.js', response.read())
+            for path in ['/engine.js', '/worker.js', '/rulings.mjs', '/mathml-sanitize.mjs', '/mixed-reading.mjs']:
+                with urlopen(server.origin + path, timeout=2) as response:
+                    self.assertEqual(response.status, 200)
+                    self.assertIn('text/javascript', response.headers['Content-Type'])
+                    self.assertTrue(response.read())
             for path in ['/../README.md', '/engine.html?anything']:
                 with self.assertRaises(HTTPError) as error:
                     urlopen(server.origin + path, timeout=2)

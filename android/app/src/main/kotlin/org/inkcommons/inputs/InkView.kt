@@ -6,19 +6,21 @@ import android.graphics.Color
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.View
 import org.json.JSONArray
 import org.json.JSONObject
-
-internal data class InkPoint(val x: Float, val y: Float, val time: Long, val pressure: Float?)
-internal class InkDocument { val strokes = mutableListOf<MutableList<InkPoint>>() }
 
 /** Stores input coordinates in density-independent pixels, in capture order. */
 internal class InkView(context: Context, document: InkDocument) : View(context) {
     private val density = resources.displayMetrics.density
     private val ink = document.strokes
     private var pointer = -1
+    private var rejectingGesture = false
+    private var settleRevision = 0
+    private var settling = false
     var onInkChanged: (() -> Unit)? = null
     var onStrokeEnded: ((Float) -> Unit)? = null
     var paper: String = "lines"
@@ -30,6 +32,8 @@ internal class InkView(context: Context, document: InkDocument) : View(context) 
             invalidate()
         }
     private var geometry: PaperGeometry? = null
+    var guideSize: Float = 30f
+        set(value) { field = value.coerceIn(8f, 64f); invalidate() }
     val isDrawing: Boolean get() = pointer != -1
     val isEmpty: Boolean get() = ink.isEmpty()
     fun applyPaper(value: PaperGeometry) {
@@ -48,6 +52,27 @@ internal class InkView(context: Context, document: InkDocument) : View(context) 
         color = Color.rgb(105, 127, 166)
         strokeWidth = 1f
         style = Paint.Style.STROKE
+    }
+    private val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(150, 0, 0, 0) }
+    private val overlayText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE; textSize = 14f; typeface = Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
+    }
+
+    fun settleFor(milliseconds: Long) {
+        val revision = ++settleRevision
+        settling = true
+        contentDescription = "Sheet moved; wait briefly before writing"
+        invalidate()
+        postDelayed({
+            if (settleRevision == revision) {
+                settling = false; contentDescription = "Handwriting area"; invalidate()
+            }
+        }, milliseconds)
+    }
+
+    fun cancelSettling() {
+        settleRevision++
+        settling = false; contentDescription = "Handwriting area"; invalidate()
     }
 
     init {
@@ -71,16 +96,16 @@ internal class InkView(context: Context, document: InkDocument) : View(context) 
         when (paper) {
             "lines" -> {
                 guidePaint.pathEffect = DashPathEffect(floatArrayOf(8f, 8f), 0f)
-                canvas.drawLine(0f, h * 0.33f, w, h * 0.33f, guidePaint)
+                canvas.drawLine(0f, h * 0.67f - guideSize, w, h * 0.67f - guideSize, guidePaint)
                 guidePaint.pathEffect = null
                 canvas.drawLine(0f, h * 0.67f, w, h * 0.67f, guidePaint)
             }
             "grid" -> {
                 guidePaint.pathEffect = null
                 var x = 0f
-                while (x <= w) { canvas.drawLine(x, 0f, x, h, guidePaint); x += 20f }
-                var y = 0f
-                while (y <= h) { canvas.drawLine(0f, y, w, y, guidePaint); y += 20f }
+                while (x <= w) { canvas.drawLine(x, 0f, x, h, guidePaint); x += guideSize }
+                var y = (h * 0.67f) % guideSize
+                while (y <= h) { canvas.drawLine(0f, y, w, y, guidePaint); y += guideSize }
             }
             "baseline" -> {
                 guidePaint.pathEffect = null
@@ -104,12 +129,32 @@ internal class InkView(context: Context, document: InkDocument) : View(context) 
                 strokePaint.style = Paint.Style.STROKE
             }
         }
+        if (settling) {
+            val visible = Rect()
+            if (getLocalVisibleRect(visible)) {
+                val left = visible.left / density; val top = visible.top / density
+                val right = visible.right / density; val bottom = visible.bottom / density
+                canvas.drawRect(left, top, right, bottom, overlayPaint)
+                val y = (top + bottom) / 2f - (overlayText.ascent() + overlayText.descent()) / 2f
+                canvas.drawText("Sheet moved — wait briefly", (left + right) / 2f, y, overlayText)
+            }
+        }
         canvas.restoreToCount(save)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN && rejectingGesture) {
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) rejectingGesture = false
+            return true
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                rejectingGesture = false
+                if (settling) {
+                    rejectingGesture = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 if (pointer != -1) return false
                 pointer = event.getPointerId(0)
                 parent?.requestDisallowInterceptTouchEvent(true)

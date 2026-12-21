@@ -11,3 +11,7 @@ android {
     }
     sourceSets { main { assets.srcDirs += '../../prototype' } }
 }
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+}

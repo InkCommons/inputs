@@ -3,6 +3,15 @@ import Foundation
 enum EditingPolicy {
     private static let word = try! NSRegularExpression(pattern: #"^[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*$"#)
 
+    static func formula(_ text: String, outputType: String, delimiters: String) -> String {
+        guard outputType == "formula", !text.isEmpty else { return text }
+        switch delimiters {
+        case "inline": return "$\(text)$"
+        case "display": return "$$\(text)$$"
+        default: return text
+        }
+    }
+
     static func candidate(_ text: String, appendSpace: Bool, selection: NSRange, documentLength: Int) -> String {
         let range = NSRange(location: 0, length: (text as NSString).length)
         guard appendSpace, selection.location != NSNotFound, selection.length == 0,

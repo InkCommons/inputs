@@ -7,8 +7,10 @@ ROOT = Path(__file__).resolve().parents[2]
 ASSETS = {
     "/engine.html": (ROOT / "android/app/src/main/assets/engine.html", "text/html"),
     "/engine.js": (ROOT / "android/app/src/main/assets/engine.js", "text/javascript"),
+    "/mathml-sanitize.mjs": (ROOT / "android/app/src/main/assets/mathml-sanitize.mjs", "text/javascript"),
     "/rulings.mjs": (ROOT / "android/app/src/main/assets/rulings.mjs", "text/javascript"),
     "/worker.js": (ROOT / "prototype/worker.js", "text/javascript"),
+    "/mixed-reading.mjs": (ROOT / "prototype/mixed-reading.mjs", "text/javascript"),
 }
 
 class Handler(BaseHTTPRequestHandler):

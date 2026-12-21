@@ -26,6 +26,7 @@ body:not(.ime) #switch-keyboard { display: none; }
 #alternatives a { display: inline-flex; align-items: center; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
 #alternatives [aria-pressed="true"], #alternatives a.recommended { background: #f5eee4; color: #181818; border-color: #f5eee4; font-weight: 700; }
 .sheet { overflow-x: auto; overflow-y: hidden; border: 1px solid #929292; border-radius: .4rem; background: #242729; max-width: 100%; }
+.sheet.settling canvas { opacity: .45; }
 canvas { display: block; touch-action: none; cursor: crosshair; }
 .hint { color: #c9c4bd; font-size: .9rem; }
 label { display: block; font-weight: 600; }

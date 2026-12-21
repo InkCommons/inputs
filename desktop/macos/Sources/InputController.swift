@@ -21,20 +21,18 @@ final class InkInputController: IMKInputController {
         let panel = self.panel ?? InkPanel(preferences: preferences)
         self.panel = panel
         panel.onStrokeBegin = { [weak self] in
-            self?.isDrawing = true; self?.pending?.cancel(); self?.session.beginStroke(); self?.invalidateCandidates()
+            self?.isDrawing = true; self?.pending?.cancel(); self?.session.beginStroke(); self?.markCandidatesStale()
         }
         panel.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.isDrawing = false
             self.session.append(stroke)
-            self.invalidateCandidates()
+            self.markCandidatesStale()
             self.panel?.update(strokes: self.session.strokes)
             self.scheduleRecognition()
         }
         panel.onUndo = { [weak self] in
-            guard let self else { return }
-            self.session.undo(); self.invalidateCandidates(); self.panel?.update(strokes: self.session.strokes)
-            self.scheduleRecognition()
+            self?.undoStroke()
         }
         panel.onClear = { [weak self] in self?.clearInk() }
         panel.onRecognize = { [weak self] in self?.recognize() }
@@ -42,7 +40,12 @@ final class InkInputController: IMKInputController {
         panel.onSpace = { [weak self] in self?.insertSpace() }
         panel.onBackspace = { [weak self] in self?.deletePrevious() }
         panel.onPreferencesChanged = { [weak self] in self?.scheduleRecognition() }
+        panel.onOutputTypeChanged = { [weak self] in
+            guard let self else { return }
+            self.session.beginStroke(); self.markCandidatesStale(); self.scheduleRecognition()
+        }
         panel.onPaperChanged = { [weak self] in self?.refreshPaper() }
+        panel.onExport = { [weak self] in self?.exportInk() }
         if engine == nil {
             do {
                 let resources = Bundle.main.resourceURL!.appendingPathComponent("recognizer", isDirectory: true)
@@ -55,10 +58,12 @@ final class InkInputController: IMKInputController {
                         self?.scheduleRecognition()
                     }
                 }
-                reader.onResult = { [weak self] generation, candidates, error in
-                    guard let self, self.session.active, generation == self.session.generation else { return }
-                    self.candidates = candidates; self.candidateGeneration = generation
-                    self.panel?.showCandidates(candidates)
+                reader.onResult = { [weak self] generation, candidates, mathmls, error in
+                    guard let self, self.session.active else { return }
+                    guard generation == self.session.generation else { self.scheduleRecognition(); return }
+                    self.candidates = candidates; self.candidateGeneration = candidates.isEmpty ? nil : generation
+                    if !candidates.isEmpty { self.panel?.showCandidates(candidates, mathmls: mathmls, formulaMode: self.preferences.outputType == "formula") }
+                    else { self.panel?.markCandidatesStale() }
                     self.panel?.showStatus(error ?? (candidates.isEmpty ? "No reading found" : ""))
                 }
                 engine = reader
@@ -70,6 +75,8 @@ final class InkInputController: IMKInputController {
 
     override func deactivateServer(_ sender: Any!) {
         NSLog("InkCommons: input session deactivated")
+        panel?.cancelAutomaticAdvance()
+        panel?.cancelSettling()
         pending?.cancel(); isDrawing = false; session.deactivate(); invalidateCandidates()
         panel?.update(strokes: []); panel?.orderOut(nil)
         super.deactivateServer(sender)
@@ -78,8 +85,55 @@ final class InkInputController: IMKInputController {
     private func invalidateCandidates() {
         candidateGeneration = nil; candidates = []; panel?.showCandidates([])
     }
+    override func recognizedEvents(_ sender: Any!) -> Int {
+        Int(NSEvent.EventTypeMask.keyDown.union(.flagsChanged).rawValue)
+    }
+    override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        guard let event, InkUndoShortcut.matches(event, active: session.active, sensitive: session.sensitive,
+                                                  drawing: isDrawing, hasInk: !session.strokes.isEmpty) else { return false }
+        undoStroke()
+        return true
+    }
+    private func undoStroke() {
+        guard !isDrawing else { return }
+        panel?.cancelAutomaticAdvance()
+        session.undo()
+        if session.strokes.isEmpty { invalidateCandidates() } else { markCandidatesStale() }
+        panel?.update(strokes: session.strokes)
+        scheduleRecognition()
+    }
+    private func markCandidatesStale() {
+        candidateGeneration = nil; candidates = []
+        if panel?.markCandidatesStale() == true {
+            panel?.showStatus(preferences.preview ? "Updating reading…" : "Recognize to update")
+        }
+    }
     private func clearInk() {
         pending?.cancel(); session.clear(); invalidateCandidates(); panel?.update(strokes: []); panel?.resetSheet()
+    }
+    private func exportInk() {
+        guard session.active, !session.sensitive, !isDrawing else { panel?.showStatus("Finish the stroke before exporting"); return }
+        let data: Data
+        do { data = Data(try InkMLExport.serialize(session.strokes).utf8) }
+        catch { panel?.showStatus(error.localizedDescription); return }
+        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/InkCommons Export.app/Contents/MacOS/InkCommonsExport")
+        guard FileManager.default.isExecutableFile(atPath: helper.path) else { panel?.showStatus("InkML exporter is unavailable"); return }
+        panel?.showStatus("Opening export dialog…")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let process = Process(), pipe = Pipe()
+            process.executableURL = helper
+            process.standardInput = pipe
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            do {
+                try process.run()
+                try pipe.fileHandleForWriting.write(contentsOf: data)
+                try pipe.fileHandleForWriting.close()
+            } catch {
+                try? pipe.fileHandleForWriting.close()
+                DispatchQueue.main.async { self?.panel?.showStatus("Could not open InkML export") }
+            }
+        }
     }
     private func scheduleRecognition() {
         pending?.cancel()
@@ -93,7 +147,7 @@ final class InkInputController: IMKInputController {
         if engine?.busy == true { scheduleRecognition(); return }
         guard engine?.ready == true else { panel?.showStatus("Loading recognition…"); return }
         panel?.showStatus("Recognizing…")
-        engine?.submit(strokes: session.strokes, generation: session.generation)
+        engine?.submit(strokes: session.strokes, generation: session.generation, outputType: preferences.outputType)
     }
     private func insert(_ text: String) {
         guard let generation = candidateGeneration, candidates.contains(text),
@@ -109,7 +163,8 @@ final class InkInputController: IMKInputController {
         }
         NSLog("InkCommons: sending candidate to input client")
         let selection = target.selectedRange()
-        let result = EditingPolicy.candidate(text, appendSpace: preferences.space, selection: selection, documentLength: target.length())
+        let formatted = EditingPolicy.formula(text, outputType: preferences.outputType, delimiters: preferences.formulaDelimiters)
+        let result = EditingPolicy.candidate(formatted, appendSpace: preferences.space && ["auto", "text"].contains(preferences.outputType), selection: selection, documentLength: target.length())
         target.insertText(result, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
         clearInk()
     }
@@ -152,7 +207,7 @@ final class InkInputController: IMKInputController {
         if ["plain", "baseline", "lines", "grid"].contains(id) { return }
         let size = panel.paperSize
         guard size.width > 0, size.height > 0 else { return }
-        engine?.paperGeometry(id: id, width: Int(size.width), height: Int(size.height)) { [weak self] json in
+        engine?.paperGeometry(id: id, width: Int(size.width), height: Int(size.height), guideHeight: preferences.guideSize, baseline: Double(panel.paperBaseline)) { [weak self] json in
             guard let self, revision == self.paperRevision, self.preferences.paper == id else { return }
             if let json, let geometry = PaperGeometry(json) { self.panel?.setPaper(id, geometry: geometry) }
             else { self.panel?.showStatus("Could not display this paper") }

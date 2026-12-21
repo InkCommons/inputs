@@ -12,7 +12,7 @@ final class AssetServer {
     init(resourceURL: URL) throws {
         var files: [String: (Data, String)] = [:]
         for (name, type) in [("engine.html", "text/html"), ("engine.js", "text/javascript"),
-                             ("worker.js", "text/javascript"), ("rulings.mjs", "text/javascript")] {
+                             ("worker.js", "text/javascript"), ("mixed-reading.mjs", "text/javascript"), ("mathml-sanitize.mjs", "text/javascript"), ("rulings.mjs", "text/javascript")] {
             files["/" + name] = (try Data(contentsOf: resourceURL.appendingPathComponent(name)), type)
         }
         assets = files

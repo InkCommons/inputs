@@ -1,3 +1,5 @@
+import { automaticScrollTarget } from './sheet-navigation.mjs';
+
 const sheet = document.querySelector('#sheet');
 const canvas = document.querySelector('#ink');
 const context = canvas.getContext('2d');
@@ -26,6 +28,9 @@ let requestedTextRevision = 0;
 let lastResultRevision = -1;
 let errorRevision = -1;
 let previewTimer = null;
+let advanceTimer = null;
+let settleTimer = null;
+let settling = false;
 let textWasEdited = false;
 let ready = false;
 let busy = false;
@@ -46,9 +51,9 @@ try {
 function saveSettings() {
   try { localStorage.setItem('inkcommons.inputs.preferences.v1', JSON.stringify({ advance: autoAdvance.checked, preview: autoPreview.checked, spaceAfterWord: spaceAfterWord.checked, delay: previewDelay.value })); } catch { /* Keep the current session usable. */ }
 }
-document.querySelector('#settings-open').onclick = () => { settings.hidden = false; };
+document.querySelector('#settings-open').onclick = () => { cancelAutomaticAdvance(); settings.hidden = false; };
 document.querySelector('#settings-close').onclick = () => { settings.hidden = true; };
-for (const control of [autoAdvance, autoPreview, spaceAfterWord, previewDelay]) control.addEventListener('change', () => { saveSettings(); schedulePreview(); });
+for (const control of [autoAdvance, autoPreview, spaceAfterWord, previewDelay]) control.addEventListener('change', () => { if (!autoAdvance.checked) cancelAutomaticAdvance(); saveSettings(); schedulePreview(); });
 text.addEventListener('input', () => { textRevision++; textWasEdited = true; });
 
 function render() {
@@ -121,7 +126,8 @@ function point(event) {
 }
 canvas.addEventListener('pointerdown', event => {
   if (active !== null || event.button !== 0) return;
-  event.preventDefault(); cancelPreview(); active = event.pointerId; canvas.setPointerCapture(active);
+  if (settling) { event.preventDefault(); return; }
+  event.preventDefault(); cancelPreview(); cancelAutomaticAdvance(); active = event.pointerId; canvas.setPointerCapture(active);
   if (lastResultRevision === revision) showStatus('Ink changed. Recognize again.');
   alternatives.replaceChildren();
   strokes.push([point(event)]); revision++; render(); setRead();
@@ -138,7 +144,7 @@ function end(event) {
   if (event.type === 'pointerup') strokes.at(-1).push(last);
   if (event.type === 'pointercancel') strokes.pop();
   active = null; revision++; render(); setRead();
-  if (event.type === 'pointerup' && autoAdvance.checked && last.x - sheet.scrollLeft >= sheet.clientWidth * .8) advance();
+  if (event.type === 'pointerup') scheduleAutomaticAdvance(last.x);
   schedulePreview();
 }
 canvas.addEventListener('pointerup', end);
@@ -148,30 +154,64 @@ canvas.addEventListener('lostpointercapture', event => {
   strokes.pop(); active = null; revision++; render(); setRead(); schedulePreview();
 });
 document.querySelector('#back').onclick = () => {
+  cancelAutomaticAdvance();
   if (active !== null) return;
-  sheet.scrollLeft = Math.max(0, sheet.scrollLeft - sheet.clientWidth * .75);
+  scrollToPosition(Math.max(0, sheet.scrollLeft - sheet.clientWidth * .75));
 };
 function advance() {
+  cancelAutomaticAdvance();
   if (active !== null) return;
   const next = sheet.scrollLeft + sheet.clientWidth * .75;
+  scrollToPosition(next);
+}
+function cancelAutomaticAdvance() { clearTimeout(advanceTimer); advanceTimer = null; }
+function scheduleAutomaticAdvance(x) {
+  cancelAutomaticAdvance();
+  if (!autoAdvance.checked) return;
+  const oldScroll = sheet.scrollLeft, oldWidth = sheet.clientWidth, oldRevision = revision;
+  const target = automaticScrollTarget(x, oldScroll, oldWidth);
+  if (target === null) return;
+  advanceTimer = setTimeout(() => {
+    advanceTimer = null;
+    if (autoAdvance.checked && active === null && revision === oldRevision && sheet.scrollLeft === oldScroll && sheet.clientWidth === oldWidth) scrollToPosition(target);
+  }, 1000);
+}
+function cancelSettling() {
+  clearTimeout(settleTimer); settleTimer = null; settling = false;
+  sheet.classList.remove('settling'); sheet.removeAttribute('aria-busy');
+  if (status.textContent === 'Sheet moved — wait briefly') showStatus('');
+}
+function startSettling() {
+  cancelSettling(); settling = true;
+  sheet.classList.add('settling'); sheet.setAttribute('aria-busy', 'true');
+  showStatus('Sheet moved — wait briefly', false);
+  settleTimer = setTimeout(cancelSettling, 700);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) { cancelAutomaticAdvance(); cancelSettling(); } });
+function scrollToPosition(next) {
   if (next + sheet.clientWidth > width && width < MAX_WIDTH) {
     width = Math.min(MAX_WIDTH, Math.max(width + PAGE, Math.ceil(next + sheet.clientWidth)));
     resize();
   }
-  if (sheet.scrollLeft >= width - sheet.clientWidth - 1) {
+  if (next > sheet.scrollLeft && sheet.scrollLeft >= width - sheet.clientWidth - 1) {
     showStatus('End of the sheet. Recognize and insert this part before continuing.', false);
     return;
   }
-  sheet.scrollLeft = Math.min(next, width - sheet.clientWidth);
+  const previous = sheet.scrollLeft;
+  sheet.scrollLeft = Math.max(0, Math.min(next, width - sheet.clientWidth));
+  if (Math.abs(sheet.scrollLeft - previous) > 0.5) startSettling();
 }
 document.querySelector('#forward').onclick = advance;
 document.querySelector('#undo').onclick = () => {
+  cancelAutomaticAdvance();
   if (active !== null || strokes.length === 0) return;
   strokes.pop(); revision++; alternatives.replaceChildren();
   showStatus('Ink changed. Recognize again.'); render(); setRead(); schedulePreview();
 };
 document.querySelector('#clear').onclick = () => {
+  cancelAutomaticAdvance();
   if (active !== null) return;
+  cancelSettling();
   cancelPreview(); strokes = []; revision++; alternatives.replaceChildren(); width = PAGE * 2;
   if (ready) showStatus('Ink cleared.');
   resize(); sheet.scrollLeft = 0; setRead();
@@ -221,7 +261,7 @@ worker.onmessage = ({ data }) => {
   setRead(); schedulePreview();
 };
 worker.onerror = () => { busy = false; ready = false; showStatus('The recognition engine could not start.', false); setRead(); };
-read.onclick = startRead;
+read.onclick = () => { cancelAutomaticAdvance(); startRead(); };
 document.querySelector('#copy').onclick = async () => {
   try { await navigator.clipboard.writeText(text.value); showStatus('Text copied.'); }
   catch { text.focus(); text.select(); showStatus('Select and copy the text manually.'); }

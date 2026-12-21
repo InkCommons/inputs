@@ -15,7 +15,7 @@ import java.io.IOException
 internal class RecognitionEngine(
     private val web: WebView,
     private val onState: (Boolean, String?) -> Unit,
-    private val onResult: (Int, List<String>?, String?) -> Unit,
+    private val onResult: (Int, List<String>?, Map<String, String>, String?) -> Unit,
     private val onLegacyPreferences: (JSONObject?) -> Unit,
 ) {
     companion object { private const val ORIGIN = "inputs.inkcommons.invalid" }
@@ -41,7 +41,7 @@ internal class RecognitionEngine(
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (request.url.host != ORIGIN) return null
                 val name = request.url.path?.removePrefix("/") ?: return WebResourceResponse("text/plain", "UTF-8", null)
-                if (name !in setOf("engine.html", "engine.js", "worker.js", "rulings.mjs")) return WebResourceResponse("text/plain", "UTF-8", null)
+                if (name !in setOf("engine.html", "engine.js", "worker.js", "mixed-reading.mjs", "mathml-sanitize.mjs", "rulings.mjs")) return WebResourceResponse("text/plain", "UTF-8", null)
                 val mime = if (name.endsWith(".html")) "text/html" else "text/javascript"
                 return try { WebResourceResponse(mime, "UTF-8", web.context.assets.open(name)) }
                 catch (_: IOException) { WebResourceResponse("text/plain", "UTF-8", null) }
@@ -61,13 +61,13 @@ internal class RecognitionEngine(
         handler.removeCallbacksAndMessages(null)
     }
 
-    fun submit(ink: JSONArray, revision: Int): Boolean {
+    fun submit(ink: JSONArray, revision: Int, outputType: String): Boolean {
         if (!ready || busy) return false
         busy = true
-        web.evaluateJavascript("window.inkEngine && window.inkEngine.submit($ink, $revision)") { response ->
+        web.evaluateJavascript("window.inkEngine && window.inkEngine.submit($ink, $revision, ${JSONObject.quote(outputType)})") { response ->
             if (response != "true") {
                 busy = false
-                onResult(revision, null, "Recognition could not start")
+                onResult(revision, null, emptyMap(), "Recognition could not start")
             }
         }
         return true
@@ -80,8 +80,8 @@ internal class RecognitionEngine(
         }
     }
 
-    fun paperGeometry(id: String, width: Int, height: Int, callback: (JSONObject?) -> Unit) {
-        val script = "window.inkEngine ? window.inkEngine.paperGeometry(${JSONObject.quote(id)}, $width, $height) : null"
+    fun paperGeometry(id: String, width: Int, height: Int, guideHeight: Int, callback: (JSONObject?) -> Unit) {
+        val script = "window.inkEngine ? window.inkEngine.paperGeometry(${JSONObject.quote(id)}, $width, $height, $guideHeight) : null"
         web.evaluateJavascript(script) { json ->
             val geometry = try { JSONTokener(json ?: "null").nextValue() as? JSONObject } catch (_: Exception) { null }
             callback(geometry)
@@ -110,11 +110,17 @@ internal class RecognitionEngine(
                     if (result != null) {
                         busy = false
                         val revision = result.getInt("revision")
-                        if (result.optString("type") == "failure") onResult(revision, null, result.optString("message", "Recognition failed"))
+                        if (result.optString("type") == "failure") onResult(revision, null, emptyMap(), result.optString("message", "Recognition failed"))
                         else {
                             val values = result.optJSONArray("candidates") ?: JSONArray()
                             val candidates = (0 until values.length()).mapNotNull { values.optString(it).takeIf(String::isNotEmpty) }.distinct().take(4)
-                            onResult(revision, candidates, null)
+                            val entries = result.optJSONArray("mathmls") ?: JSONArray()
+                            val mathml = (0 until entries.length()).mapNotNull { i ->
+                                val item = entries.optJSONObject(i) ?: return@mapNotNull null
+                                val latex = item.optString("latex"); val markup = item.optString("mathml")
+                                if (latex.isEmpty() || markup.isEmpty()) null else latex to markup
+                            }.toMap()
+                            onResult(revision, candidates, mathml, null)
                         }
                     }
                 }
