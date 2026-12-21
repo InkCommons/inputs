@@ -14,21 +14,22 @@ import Foundation
         panel.showStatus("")
         let source = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))) as! [[[String: Double]]]
         let writing = SyntheticPreview.aligned(source, baseline: Double(panel.paperBaseline), guideSize: 30)
+        let equationOffset = (writing.flatMap { $0 }.compactMap { $0["x"] }.max() ?? 325) + 30 - 355
         func line(_ points: [(Double, Double)]) -> [[String: Double]] {
-            points.enumerated().map { ["x": $0.element.0, "y": $0.element.1, "t": Double($0.offset * 20), "pressure": 0.5] }
+            points.enumerated().map { ["x": $0.element.0 + equationOffset, "y": $0.element.1, "t": Double($0.offset * 20), "pressure": 0.5] }
         }
         let equation = [line([(355, 117), (371, 134)]), line([(371, 117), (355, 134)]),
                         line([(376, 102), (380, 97), (386, 98), (386, 102), (376, 110), (388, 110)]),
-                        line([(394, 126), (409, 126)]), line([(401, 119), (401, 134)]),
+                        line([(394, 115), (409, 115)]), line([(401, 108), (401, 122)]),
                         line([(445, 83), (458, 71), (458, 105)]), line([(418, 115), (493, 115)]),
                         line([(427, 144), (438, 128), (438, 160)]), line([(447, 145), (465, 145)]),
                         line([(456, 135), (456, 155)]), line([(472, 138), (486, 152)]), line([(486, 138), (472, 152)]),
-                        line([(512, 122), (535, 122)]), line([(512, 131), (535, 131)]),
-                        line([(550, 108), (543, 115), (543, 138), (550, 144), (558, 138), (558, 115), (550, 108)])]
+                        line([(512, 110), (535, 110)]), line([(512, 120), (535, 120)]),
+                        line([(550, 98), (543, 105), (543, 127), (550, 134), (558, 127), (558, 105), (550, 98)])]
         panel.update(strokes: writing + equation)
         let latex = "x ^ { 2 } + \\frac { 1 } { 1 + x } = 0"
         let mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>x</mi></mrow></mfrac><mo>=</mo><mn>0</mn></math>"
-        panel.showCandidates(["bonjour $\(latex)$", "bonjour"], mathmls: [latex: mathml])
+        panel.showCandidates(["solve $\(latex)$", "solve"], mathmls: [latex: mathml])
         panel.orderFrontRegardless()
         // Avoid publishing the host display profile or other machine metadata.
         func stripMetadata(_ png: Data) -> Data {

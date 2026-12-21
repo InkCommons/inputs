@@ -11,5 +11,5 @@ swiftc -swift-version 5 -framework AppKit -framework WebKit \
   "$ROOT/desktop/macos/Sources/InputPreferences.swift" "$ROOT/desktop/macos/Sources/MathCandidateRow.swift" \
   "$ROOT/desktop/macos/Sources/InkPanel.swift" "$ROOT/desktop/macos/Tests/SyntheticPreview.swift" \
   "$ROOT/desktop/macos/Tests/SyntheticScreenshots.swift" -o "$SCRATCH/inkcommons-screenshots"
-"$SCRATCH/inkcommons-screenshots" "$ROOT/desktop/macos/Tests/fixtures/bonjour.json" \
+"$SCRATCH/inkcommons-screenshots" "$ROOT/desktop/macos/Tests/fixtures/solve.json" \
   "$OUT/macos-writing-synthetic.png" "$OUT/macos-settings.png"
