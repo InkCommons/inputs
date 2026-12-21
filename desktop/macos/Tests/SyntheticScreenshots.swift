@@ -21,14 +21,15 @@ import Foundation
         let equation = [line([(355, 117), (371, 134)]), line([(371, 117), (355, 134)]),
                         line([(376, 102), (380, 97), (386, 98), (386, 102), (376, 110), (388, 110)]),
                         line([(394, 115), (409, 115)]), line([(401, 108), (401, 122)]),
-                        line([(445, 83), (458, 71), (458, 105)]), line([(418, 115), (493, 115)]),
-                        line([(427, 144), (438, 128), (438, 160)]), line([(447, 145), (465, 145)]),
-                        line([(456, 135), (456, 155)]), line([(472, 138), (486, 152)]), line([(486, 138), (472, 152)]),
-                        line([(512, 110), (535, 110)]), line([(512, 120), (535, 120)]),
-                        line([(550, 98), (543, 105), (543, 127), (550, 134), (558, 127), (558, 105), (550, 98)])]
+                        line([(414, 126), (419, 126), (426, 159), (436, 60), (518, 60)]),
+                        line([(465, 83), (478, 71), (478, 105)]), line([(438, 115), (513, 115)]),
+                        line([(447, 144), (458, 128), (458, 160)]), line([(467, 145), (485, 145)]),
+                        line([(476, 135), (476, 155)]), line([(492, 138), (506, 152)]), line([(506, 138), (492, 152)]),
+                        line([(542, 110), (565, 110)]), line([(542, 120), (565, 120)]),
+                        line([(570, 111), (580, 99), (580, 134)])]
         panel.update(strokes: writing + equation)
-        let latex = "x ^ { 2 } + \\frac { 1 } { 1 + x } = 0"
-        let mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>x</mi></mrow></mfrac><mo>=</mo><mn>0</mn></math>"
+        let latex = "x ^ { 2 } + \\sqrt { \\frac { 1 } { 1 + x } } = 1"
+        let mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo><msqrt><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mi>x</mi></mrow></mfrac></msqrt><mo>=</mo><mn>1</mn></math>"
         panel.showCandidates(["solve $\(latex)$", "solve"], mathmls: [latex: mathml])
         panel.orderFrontRegardless()
         // Avoid publishing the host display profile or other machine metadata.
