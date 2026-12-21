@@ -68,7 +68,7 @@ class InkInputMethod : InputMethodService() {
         destroyEngineView()
         revision++
         lastResultRevision = -1
-        val targetHeight = dp(if (landscape) 235 else 360)
+        val targetHeight = dp(if (landscape) 275 else 400)
         val root = object : FrameLayout(this) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
                 val mode = View.MeasureSpec.getMode(heightMeasureSpec)
@@ -91,7 +91,6 @@ class InkInputMethod : InputMethodService() {
         nav.addView(action("Continue →", "Continue writing") { moveSheet(1) })
         nav.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         nav.addView(action("⌫", "Delete previous character") { deletePrevious() })
-        nav.addView(action("Space", "Insert a space") { insertSpace() })
         nav.addView(action("⚙", "Settings") { showSettings(true) })
         normalView.addView(nav, LinearLayout.LayoutParams(-1, dp(40)))
 
@@ -140,6 +139,10 @@ class InkInputMethod : InputMethodService() {
             normalView.addView(drawingScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
         normalView.addView(buttons, LinearLayout.LayoutParams(-1, dp(40)))
+        val spaceRow = FrameLayout(this)
+        spaceRow.addView(action("Space", "Insert a space") { insertSpace() },
+            FrameLayout.LayoutParams(dp(220), -1, Gravity.CENTER))
+        normalView.addView(spaceRow, LinearLayout.LayoutParams(-1, dp(40)))
 
         val fallback = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

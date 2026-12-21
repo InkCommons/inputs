@@ -14,6 +14,10 @@ The experimental input method in `android/` provides a native Kotlin writing sur
 
 ![Android prototype showing the synthetic word bonjour on Seyès paper](docs/screenshots/android-kotlin-synthetic.png)
 
-The screenshot was captured on a Pixel using the generated `ecole-bonjour` fixture from [InkCommons Recognition](https://github.com/InkCommons/recognition/blob/ca27cf7a3e54502308ba87225b5e4c3daf58a3ea/eval/fixtures/ecole-bonjour.inkml) (InkCommons Cursive 0.1.0, seed 7); it contains no contributor handwriting. The system status icons were temporarily hidden for the capture.
+The screenshot shows an earlier Android layout, before the Space button moved below the sheet. It was captured on a Pixel using the generated `ecole-bonjour` fixture from [InkCommons Recognition](https://github.com/InkCommons/recognition/blob/ca27cf7a3e54502308ba87225b5e4c3daf58a3ea/eval/fixtures/ecole-bonjour.inkml) (InkCommons Cursive 0.1.0, seed 7); it contains no contributor handwriting. The system status icons were temporarily hidden for the capture.
+
+## Desktop prototypes
+
+Work on native system input methods for macOS, Linux and Windows is tracked in [desktop/README.md](desktop/README.md). The macOS InputMethodKit and Linux IBus adapters are early development prototypes; the Windows adapter is still to be implemented.
 
 The recognition model is a research preview and must be checked by the user. Models and dependencies have their own licensing and provenance; do not promote new weights without validation and a pinned version.
