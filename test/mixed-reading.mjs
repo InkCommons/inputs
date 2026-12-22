@@ -31,3 +31,48 @@ const overlap = structuredClone(page); overlap.layout.lines[0].strokes = [0, 4, 
 assert.equal(await mixedReading(strokes, overlap, textReader, {}, mathReader), null);
 assert.equal(hasFractionShape([line([[0,0],[10,10]])]), false);
 console.log('Mixed reading keeps all strokes or rejects unsafe partitions');
+
+const fraction = strokes.slice(1, 4);
+const whole = {
+  latex: '\\frac{1}{1}', unassigned: [],
+  symbols: [1, 0, 2].map(stroke => ({label: stroke === 1 ? '-' : '1', ink: [{stroke, start: 0, end: 2}]})),
+  relations: [{parent: 0, child: 1, relation: 'Above'}, {parent: 0, child: 2, relation: 'Below'}],
+};
+function standalone(candidate) {
+  return fractionFallback(fraction, {recognize: assert.fail}, {}, {
+    recognize: async ink => {
+      assert.deepEqual(ink, fraction);
+      return {candidates:[candidate]};
+    }
+  });
+}
+assert.equal(await standalone(whole), '$\\frac{1}{1}$');
+assert.deepEqual(await fractionFallback(fraction, {recognize: assert.fail}, {}, {
+  recognize: async () => ({candidates: [null, {latex: 'T'}, whole, whole]}),
+}, true), ['$\\frac{1}{1}$']);
+for (const damage of [
+  c => { c.unassigned = [2]; },
+  c => { c.symbols[1].ink[0].end = 1; },
+  c => { c.symbols[2].ink = c.symbols[1].ink; },
+  c => { c.symbols[1].ink[0].stroke = 3; },
+  c => { c.symbols[0].label = 'T'; },
+  c => { c.relations.pop(); },
+  c => { c.relations[0].relation = 'Right'; },
+  c => { c.relations[1].child = 1; },
+  c => { c.relations.reverse(); c.relations[0].relation = 'Above'; c.relations[1].relation = 'Below'; },
+  c => { c.latex = 'x+\\frac{1}{1}'; },
+  c => { delete c.symbols; },
+]) {
+  const damaged = structuredClone(whole);
+  damage(damaged);
+  assert.equal(await standalone(damaged), null);
+}
+console.log('Standalone fractions require a complete graph and full stroke coverage');
+
+// A wide denominator can extend a little past a short bar. The synthetic
+// Cursive 1/2 in the website suite extends 15.4% past its left edge.
+const wide = [fraction[0], fraction[1], line([[23.8, 30], [65, 40]])];
+const single = {recognize: async () => ({candidates: [whole]})};
+assert.equal(await fractionFallback(wide, textReader, {}, single), '$\\frac{1}{1}$');
+assert.equal(await fractionFallback([strokes[0], ...wide], textReader, {}, single), null);
+assert.equal(await fractionFallback([...wide.slice(0, 2), line([[21, 30], [65, 40]])], textReader, {}, single), null);
