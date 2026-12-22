@@ -1,0 +1,8 @@
+InkCommons Cursive formula_web, source commit 70245e9b2f72606c13245925eecc9f82ece55368
+Build: cargo build --release --example formula_web --no-default-features --target wasm32-unknown-unknown --offline
+Rust: 1.98.1 (48a229cea 2026-09-01)
+SHA-256: f84a98045964d7ffa6be2f7302026127c213990a1b5bb338145aa19a784456b1
+Cargo normal dependency: oxilangtag 0.1.6 (MIT); see OXILANGTAG-LICENSE.txt.
+writing_systems text bridge: same source commit; build with cargo build --release --example writing_systems --target wasm32-unknown-unknown --offline.
+SHA-256: 6eb42a0a5b85c2f3ba1dc77fbf3f3d0e144226a4ce3cce26be2c2334e4823691
+Additional normal dependencies and licence texts: see cursive-dependency-licenses/.

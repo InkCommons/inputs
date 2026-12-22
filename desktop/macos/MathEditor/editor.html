@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'self'">
+<title>Edit formula</title>
+<style>
+html { overflow-y: scroll; scrollbar-gutter: stable; scroll-padding-bottom: calc(var(--math-keyboard-inset, 0px) + 85px); }
+body { margin: 0; padding: 12px 12px calc(var(--math-keyboard-inset, 0px) + 85px); background: #242424; color: white; font: 16px -apple-system, sans-serif; }
+math-field { display: block; width: 100%; box-sizing: border-box; min-height: 56px; font-size: 26px; background: white; color: #181818; }
+textarea { display:block; box-sizing:border-box; width:100%; height:68px; min-height:68px; font:16px ui-monospace, monospace; }
+textarea[hidden] { display:none; }
+.buttons { position:fixed; left:0; right:0; bottom:calc(var(--math-keyboard-inset, 0px) + 4px); z-index:2; display:flex; justify-content:flex-end; gap:10px; padding:8px 16px; background:#242424; }
+button { font:inherit; padding:8px 18px; }
+.symbols { display:flex; flex-wrap:wrap; gap:6px; padding-top:10px; }
+.symbols button { min-width:40px; padding:3px 8px; }
+.keyboard-controls { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding-top:8px; }
+.keyboard-controls button { padding:5px 10px; }
+.keyboard-hint { margin:5px 0; font-size:13px; }
+</style>
+</head>
+<body>
+<label for="formula">Edit formula</label>
+<math-field id="formula" aria-label="Formula"></math-field>
+<div class="symbols" role="group" aria-label="Logic and set symbols">
+  <button type="button" data-latex="\forall" aria-label="Insert for all">∀</button>
+  <button type="button" data-latex="\exists" aria-label="Insert there exists">∃</button>
+  <button type="button" data-latex="\in" aria-label="Insert belongs to">∈</button>
+  <button type="button" data-latex="\mathbb{R}" aria-label="Insert real numbers">ℝ</button>
+  <button type="button" data-latex="\leq" aria-label="Insert less than or equal to">≤</button>
+  <button type="button" data-latex="\geq" aria-label="Insert greater than or equal to">≥</button>
+  <button type="button" data-latex="|" aria-label="Insert vertical bar">|</button>
+</div>
+<label><input id="show-source" type="checkbox"> Show and edit LaTeX source</label>
+<textarea id="latex-source" aria-label="LaTeX source" spellcheck="false" hidden></textarea>
+<div class="keyboard-controls"><button id="physical-keyboard" type="button">Enable physical keyboard</button><span id="keyboard-status" role="status">Keyboard not focused; keys may reach the document.</span></div>
+<p class="keyboard-hint">Changing focus can interrupt the writing session. Use Copy LaTeX if needed.</p>
+<p id="status" role="status"></p>
+<div class="buttons"><button id="copy" type="button">Copy LaTeX</button><button id="cancel" type="button">Cancel</button><button id="apply" type="button">Use formula</button></div>
+<script type="module" src="editor.mjs"></script>
+</body>
+</html>

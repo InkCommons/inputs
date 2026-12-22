@@ -10,6 +10,21 @@
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1</string>
   <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleDocumentTypes</key><array><dict>
+    <key>CFBundleTypeName</key><string>InkML document</string>
+    <key>CFBundleTypeRole</key><string>Viewer</string>
+    <key>LSHandlerRank</key><string>Alternate</string>
+    <key>LSItemContentTypes</key><array><string>org.inkcommons.inkml</string></array>
+  </dict></array>
+  <key>UTImportedTypeDeclarations</key><array><dict>
+    <key>UTTypeIdentifier</key><string>org.inkcommons.inkml</string>
+    <key>UTTypeDescription</key><string>InkML document</string>
+    <key>UTTypeConformsTo</key><array><string>public.xml</string></array>
+    <key>UTTypeTagSpecification</key><dict>
+      <key>public.filename-extension</key><array><string>inkml</string></array>
+      <key>public.mime-type</key><string>application/inkml+xml</string>
+    </dict>
+  </dict></array>
   <key>InputMethodConnectionName</key><string>org.inkcommons.inputmethod.macos_Connection</string>
   <key>InputMethodServerControllerClass</key><string>InkInputController</string>
   <key>LSBackgroundOnly</key><true/>

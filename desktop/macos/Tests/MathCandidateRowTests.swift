@@ -28,6 +28,51 @@ import WebKit
         }
         precondition(selected == 0, "The rendered suggestion did not deliver its native action")
         precondition(mathLaidOut, "The fraction was not laid out vertically")
+        selected = nil
+        let clickPoint = row.convert(NSPoint(x: 20, y: 20), to: nil)
+        func clickEvent(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: clickPoint, modifierFlags: [], timestamp: 0,
+                               windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        row.mouseDown(with: clickEvent(.leftMouseDown)); row.mouseUp(with: clickEvent(.leftMouseUp))
+        let clickDeadline = Date(timeIntervalSinceNow: 3)
+        while Date() < clickDeadline && selected == nil { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        precondition(selected == 0, "A click on a rendered suggestion must still select it")
+        selected = nil
+        var edited: Int?
+        row.onEdit = { edited = $0 }
+        row.mouseDown(with: clickEvent(.leftMouseDown))
+        let holdDeadline = Date(timeIntervalSinceNow: 2)
+        while Date() < holdDeadline && edited == nil { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        row.mouseUp(with: clickEvent(.leftMouseUp))
+        precondition(edited == 0 && selected == nil, "Holding rendered math must edit without inserting")
+        let many = (0..<16).map { "x_\($0)" }
+        let mathmls = Dictionary(uniqueKeysWithValues: many.map { ($0, math) })
+        selected = nil
+        precondition(row.show(many, mathmls: mathmls, formulaMode: true, stale: false))
+        var allVisibleInDOM = false, requestedLater = false
+        let laterDeadline = Date(timeIntervalSinceNow: 8)
+        while Date() < laterDeadline && selected == nil {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            if !row.isLoading && !requestedLater {
+                requestedLater = true
+                row.evaluateJavaScript("document.querySelectorAll('a').length === 16 && document.body.scrollWidth > document.body.clientWidth") { value, _ in
+                    allVisibleInDOM = (value as? Bool) == true
+                    func mouse(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+                        NSEvent.mouseEvent(with: type, location: row.convert(NSPoint(x: x, y: 20), to: nil), modifierFlags: [], timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                    }
+                    row.mouseDown(with: mouse(.leftMouseDown, 300))
+                    row.mouseDragged(with: mouse(.leftMouseDragged, 100))
+                    row.mouseUp(with: mouse(.leftMouseUp, 100))
+                    row.evaluateJavaScript("document.scrollingElement.scrollLeft > 0") { value, _ in
+                        allVisibleInDOM = allVisibleInDOM && (value as? Bool) == true && selected == nil
+                        row.evaluateJavaScript("document.querySelectorAll('a')[14].click()") { _, _ in }
+                    }
+                }
+            }
+        }
+        precondition(allVisibleInDOM && selected == 14, "Later candidates must remain available and selectable (scrollable: \(allVisibleInDOM), selected: \(String(describing: selected)))")
         precondition(!row.acceptsFirstResponder && !row.needsPanelToBecomeKey)
         print("Rendered MathML suggestion routes to its original candidate")
     }

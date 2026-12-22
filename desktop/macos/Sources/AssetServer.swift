@@ -9,10 +9,22 @@ final class AssetServer {
     var onReady: ((UInt16) -> Void)?
     var onError: ((String) -> Void)?
 
-    init(resourceURL: URL) throws {
+    init(resourceURL: URL, mathEditor: Bool = false) throws {
         var files: [String: (Data, String)] = [:]
-        for (name, type) in [("engine.html", "text/html"), ("engine.js", "text/javascript"),
-                             ("worker.js", "text/javascript"), ("mixed-reading.mjs", "text/javascript"), ("mathml-sanitize.mjs", "text/javascript"), ("rulings.mjs", "text/javascript")] {
+        var sources = [("engine.html", "text/html"), ("engine.js", "text/javascript"),
+                             ("worker.js", "text/javascript"), ("mixed-reading.mjs", "text/javascript"), ("mathml-sanitize.mjs", "text/javascript"), ("rulings.mjs", "text/javascript")]
+        if mathEditor {
+            sources = [("editor.html", "text/html"), ("editor.mjs", "text/javascript"), ("mathml-sanitize.mjs", "text/javascript"), ("synthetic-formula.mjs", "text/javascript"), ("paste.html", "text/html"), ("paste.mjs", "text/javascript"), ("vendor/mathlive.min.mjs", "text/javascript"), ("vendor/cursive-formula.wasm", "application/wasm"), ("vendor/cursive-text.wasm", "application/wasm")]
+            let fonts = resourceURL.appendingPathComponent("vendor/fonts", isDirectory: true)
+            for name in try FileManager.default.contentsOfDirectory(atPath: fonts.path) where name.hasSuffix(".woff2") {
+                sources.append(("vendor/fonts/" + name, "font/woff2"))
+            }
+        } else if FileManager.default.fileExists(atPath: resourceURL.appendingPathComponent("model.js").path) {
+            sources += [("model.js", "text/javascript"), ("math.mjs", "text/javascript"),
+                        ("recognizer.mjs", "text/javascript"), ("math.wasm", "application/wasm"),
+                        ("recognizer.wasm", "application/wasm")]
+        }
+        for (name, type) in sources {
             files["/" + name] = (try Data(contentsOf: resourceURL.appendingPathComponent(name)), type)
         }
         assets = files
@@ -42,7 +54,7 @@ final class AssetServer {
             let body = entry?.0 ?? Data("Not found".utf8)
             let status = entry == nil ? "404 Not Found" : "200 OK"
             let type = entry?.1 ?? "text/plain"
-            let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+            let header = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
             connection.send(content: Data(header.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
         }
     }
