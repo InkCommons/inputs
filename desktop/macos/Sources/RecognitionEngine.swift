@@ -71,7 +71,7 @@ final class RecognitionEngine: NSObject, WKNavigationDelegate {
                 let entries = result["mathmls"] as? [[String: String]] ?? []
                 var mathmls: [String: String] = [:]
                 for entry in entries { if let latex = entry["latex"], let mathml = entry["mathml"] { mathmls[latex] = mathml } }
-                self.onResult?(revision.uint64Value, Array(candidates.prefix(4)), mathmls, result["message"] as? String)
+                self.onResult?(revision.uint64Value, Array(candidates.prefix(16)), mathmls, result["message"] as? String)
             }
         }
     }

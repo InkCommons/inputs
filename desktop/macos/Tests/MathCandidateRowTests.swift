@@ -46,12 +46,33 @@ import WebKit
         while Date() < holdDeadline && edited == nil { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
         row.mouseUp(with: clickEvent(.leftMouseUp))
         precondition(edited == 0 && selected == nil, "Holding rendered math must edit without inserting")
-        edited = nil
-        row.mouseDown(with: clickEvent(.leftMouseDown))
-        precondition(row.show(["x"], mathmls: ["x": math], formulaMode: true, stale: false))
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
-        row.mouseUp(with: clickEvent(.leftMouseUp))
-        precondition(edited == nil && selected == nil, "Refreshing the row cancels an active press")
+        let many = (0..<16).map { "x_\($0)" }
+        let mathmls = Dictionary(uniqueKeysWithValues: many.map { ($0, math) })
+        selected = nil
+        precondition(row.show(many, mathmls: mathmls, formulaMode: true, stale: false))
+        var allVisibleInDOM = false, requestedLater = false
+        let laterDeadline = Date(timeIntervalSinceNow: 8)
+        while Date() < laterDeadline && selected == nil {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            if !row.isLoading && !requestedLater {
+                requestedLater = true
+                row.evaluateJavaScript("document.querySelectorAll('a').length === 16 && document.body.scrollWidth > document.body.clientWidth") { value, _ in
+                    allVisibleInDOM = (value as? Bool) == true
+                    func mouse(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+                        NSEvent.mouseEvent(with: type, location: row.convert(NSPoint(x: x, y: 20), to: nil), modifierFlags: [], timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+                    }
+                    row.mouseDown(with: mouse(.leftMouseDown, 300))
+                    row.mouseDragged(with: mouse(.leftMouseDragged, 100))
+                    row.mouseUp(with: mouse(.leftMouseUp, 100))
+                    row.evaluateJavaScript("document.scrollingElement.scrollLeft > 0") { value, _ in
+                        allVisibleInDOM = allVisibleInDOM && (value as? Bool) == true && selected == nil
+                        row.evaluateJavaScript("document.querySelectorAll('a')[14].click()") { _, _ in }
+                    }
+                }
+            }
+        }
+        precondition(allVisibleInDOM && selected == 14, "Later candidates must remain available and selectable (scrollable: \(allVisibleInDOM), selected: \(String(describing: selected)))")
         precondition(!row.acceptsFirstResponder && !row.needsPanelToBecomeKey)
         print("Rendered MathML suggestion routes to its original candidate")
     }

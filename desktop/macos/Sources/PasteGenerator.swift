@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-/// Local, nonpersistent handwriting generation for a chosen reading.
+/// Local, nonpersistent handwriting generation for explicitly pasted text.
 final class PasteGenerator: NSObject, WKNavigationDelegate {
     private struct Request {
         let text: String
@@ -53,7 +53,7 @@ final class PasteGenerator: NSObject, WKNavigationDelegate {
         polling = true
         if !sent {
             guard let data = try? JSONSerialization.data(withJSONObject: [request.text, request.kind]),
-                  let args = String(data: data, encoding: .utf8) else { polling = false; finish(nil, "Cannot prepare the reading."); return }
+                  let args = String(data: data, encoding: .utf8) else { polling = false; finish(nil, "Cannot prepare clipboard text."); return }
             web.evaluateJavaScript("window.inkPaste ? window.inkPaste.submit(...\(args), \(request.id)) : false") { [weak self] result, _ in
                 guard let self else { return }; self.polling = false
                 if self.pending?.id == request.id, (result as? Bool) == true { self.sent = true }

@@ -11,6 +11,13 @@ final class InputPreferences {
     var space: Bool { get { bool("space", default: true) } set { defaults.set(newValue, forKey: "space") } }
     var rememberWindow: Bool { get { bool("rememberWindow", default: true) } set { defaults.set(newValue, forKey: "rememberWindow") } }
     var renderMath: Bool { get { bool("renderMath", default: true) } set { defaults.set(newValue, forKey: "renderMath") } }
+    var eraserOneShot: Bool { get { bool("eraserOneShot", default: false) } set { defaults.set(newValue, forKey: "eraserOneShot") } }
+    var scratchOutGesture: Bool { get { bool("scratchOutGesture", default: true) } set { defaults.set(newValue, forKey: "scratchOutGesture") } }
+    var lassoGesture: Bool { get { bool("lassoGesture", default: true) } set { defaults.set(newValue, forKey: "lassoGesture") } }
+    var suggestionSize: Int {
+        get { let n = defaults.integer(forKey: "suggestionSize"); return [0, 1, 2].contains(n) ? n : 0 }
+        set { defaults.set(newValue, forKey: "suggestionSize") }
+    }
     var mathEditorReturn: String {
         get { let value = defaults.string(forKey: "mathEditorReturn") ?? "suggestions"; return ["suggestions", "ink"].contains(value) ? value : "suggestions" }
         set { defaults.set(newValue, forKey: "mathEditorReturn") }

@@ -25,7 +25,7 @@ self.onmessage = async ({ data }) => {
     };
     if (type === 'formula') {
       const formulaReader = await module.loadFormulaReader(false);
-      result = remember(await formulaReader.recognize(data.strokes, { maxCandidates: 4 }));
+      result = remember(await formulaReader.recognize(data.strokes, { maxCandidates: 16 }));
     } else if (type === 'inline-math' || type === 'alphanumeric') {
       const mathReader = await module.loadMathReader(false);
       result = await mathReader.recognize(data.strokes, { outputType: type, maxCandidates: 4 });
@@ -55,7 +55,7 @@ self.onmessage = async ({ data }) => {
         }
       } catch { /* Keep the ordinary reading when mixed recognition is unavailable. */ }
     }
-    postMessage({ type: 'result', revision: data.revision, candidates: candidates.slice(0, 4), mathmls: [...mathmls].map(([latex, mathml]) => ({ latex, mathml })) });
+    postMessage({ type: 'result', revision: data.revision, candidates: [...new Set(candidates.filter(value => typeof value === 'string' && value))].slice(0, 16), mathmls: [...mathmls].map(([latex, mathml]) => ({ latex, mathml })) });
   } catch (error) {
     postMessage({ type: 'failure', revision: data.revision, message: error.message });
   }

@@ -9,8 +9,8 @@ import AppKit
             precondition(generator.submit(text: text, kind: kind) { points, failure in output = points; error = failure; done = true })
             let deadline = Date(timeIntervalSinceNow: 20)
             while Date() < deadline && !done { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
-            precondition(done && error == nil && (output?.count ?? 0) > 1, "Local handwriting generator failed: \(error ?? "timeout")")
+            precondition(done && error == nil && (output?.count ?? 0) > 1, "Local paste generator failed: \(error ?? "timeout")")
         }
-        print("Local handwriting generator produces text and formula strokes")
+        print("Local paste generator produces text and formula strokes")
     }
 }

@@ -21,10 +21,19 @@ vm.createContext(context);
     if (type !== 'formula') assert.equal(opts.outputType, type);
     if (type === 'number') assert.equal(opts.lmWeight, undefined);
     if (type === 'formula') {
+      assert.equal(opts.maxCandidates, 16);
       assert.equal(posted.at(-1).candidates[0], '\\frac{1}{2}');
       assert.equal(posted.at(-1).mathmls[0].mathml, '<math><mfrac/></math>');
     }
   }
+  formula.recognize = async (_ink, options) => {
+    calls.push(['formula', options]);
+    return { candidates: Array.from({length: 17}, (_, i) => ({latex: `x_${Math.max(0, i - 1)}`})) };
+  };
+  await context.self.onmessage({ data: { type: 'read', strokes: [[{x:1,y:1}]], revision: 5, outputType: 'formula' } });
+  assert.equal(posted.at(-1).candidates.length, 16, 'show distinct formula readings beyond four');
+  assert.equal(posted.at(-1).candidates[0], 'x_0');
+  assert.equal(posted.at(-1).candidates[15], 'x_15');
   context.hasFractionShape = () => true;
   context.mixedReading = async () => 'text $\\frac{1}{1+x}$';
   formula.recognizePage = async () => ({});

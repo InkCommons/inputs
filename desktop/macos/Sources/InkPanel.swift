@@ -3,6 +3,7 @@ import AppKit
 private class NonActivatingButton: NSButton {
     var recommended = false
     var symbolName: String?
+    var titleSize: CGFloat = 13
     override var acceptsFirstResponder: Bool { false }
     override var needsPanelToBecomeKey: Bool { false }
     override func draw(_ dirtyRect: NSRect) {
@@ -12,7 +13,7 @@ private class NonActivatingButton: NSButton {
         (emphasized ? NSColor(calibratedWhite: 0.94, alpha: 1) : NSColor(calibratedWhite: isHighlighted ? 0.28 : 0.19, alpha: 1)).setFill()
         path.fill(); NSColor.gray.setStroke(); path.lineWidth = 1; path.stroke()
         let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingTail
-        let font = emphasized ? NSFont.boldSystemFont(ofSize: 13) : NSFont.systemFont(ofSize: 13)
+        let font = emphasized ? NSFont.boldSystemFont(ofSize: titleSize) : NSFont.systemFont(ofSize: titleSize)
         let color = emphasized ? NSColor.black : NSColor(calibratedWhite: isEnabled ? 1 : 0.72, alpha: 1)
         let attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
         let size = (title as NSString).size(withAttributes: attributes)
@@ -28,6 +29,22 @@ private class NonActivatingButton: NSButton {
         }
     }
 }
+private final class EraserButton: NonActivatingButton {
+    var onLongPress: (() -> Void)?
+    private(set) var longPressTriggered = false
+    override func mouseDown(with event: NSEvent) {
+        longPressTriggered = false
+        let timer = Timer(timeInterval: 0.55, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.longPressTriggered = true
+            self.onLongPress?()
+        }
+        RunLoop.main.add(timer, forMode: .eventTracking)
+        RunLoop.main.add(timer, forMode: .default)
+        super.mouseDown(with: event)
+        timer.invalidate()
+    }
+}
 private final class CandidateButton: NonActivatingButton {
     var onDrag: ((CGFloat) -> Void)?
     var onLongPress: (() -> Void)?
@@ -38,7 +55,6 @@ private final class CandidateButton: NonActivatingButton {
     private var dragging = false
     override func mouseDown(with event: NSEvent) {
         guard isEnabled else { return }
-        pressTimer?.invalidate()
         let point = event.locationInWindow
         start = point; last = point; dragging = false; held = false
         let timer = Timer(timeInterval: 0.6, repeats: false) { [weak self] _ in
@@ -93,23 +109,58 @@ private final class InkSettingsView: NSView {
     }
 }
 
+enum InkPointerMode { case pen, eraser, selection }
+
+private enum InkPointers {
+    static let pen: NSCursor = {
+        let image = NSImage(size: NSSize(width: 24, height: 24), flipped: false) { _ in
+            let shape = NSBezierPath()
+            shape.move(to: NSPoint(x: 2, y: 2)); shape.line(to: NSPoint(x: 5, y: 10))
+            shape.line(to: NSPoint(x: 16, y: 21)); shape.line(to: NSPoint(x: 21, y: 16))
+            shape.line(to: NSPoint(x: 10, y: 5)); shape.close()
+            NSColor.white.setFill(); shape.fill(); NSColor.black.setStroke(); shape.lineWidth = 1.5; shape.stroke()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 2, y: 22))
+    }()
+    static let eraser: NSCursor = {
+        let image = NSImage(size: NSSize(width: 28, height: 28), flipped: false) { _ in
+            let circle = NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 24, height: 24))
+            NSColor.black.setStroke(); circle.lineWidth = 3; circle.stroke()
+            NSColor.white.setStroke(); circle.lineWidth = 1; circle.stroke()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 14, y: 14))
+    }()
+    static func cursor(_ mode: InkPointerMode) -> NSCursor {
+        switch mode { case .pen: return pen; case .eraser: return eraser; case .selection: return .crosshair }
+    }
+}
+
 private final class InkCanvas: NSView {
     var onStrokeBegin: (() -> Void)?
     var onStroke: (([[String: Double]]) -> Void)?
-    var selectionEnabled = false
-    var onSelectionBegin: (() -> Void)?
+    var onErase: ((Double, Double) -> Void)?
+    var onEraseBegin: (() -> Void)?
+    var onEraseEnd: (() -> Void)?
     var onSelection: ((CGRect) -> Void)?
-    var selectedIndices: Set<Int> = [] { didSet { needsDisplay = true } }
+    var onSelectionMoveBegin: (() -> Bool)?
+    var onSelectionMoveEnd: ((CGFloat, CGFloat) -> Void)?
+    var canAcceptDrop: (() -> Bool)?
+    var onDrop: ((NSPasteboard, NSPoint) -> Bool)?
+    private var dragTarget = false { didSet { needsDisplay = true } }
+    var eraserEnabled = false { didSet { if oldValue != eraserEnabled { window?.invalidateCursorRects(for: self) } } }
+    var selectionEnabled = false { didSet { if oldValue != selectionEnabled { window?.invalidateCursorRects(for: self) } } }
+    var pointerMode: InkPointerMode { selectionEnabled ? .selection : (eraserEnabled ? .eraser : .pen) }
+    var selectionRect: CGRect? { didSet { needsDisplay = true } }
+    var selectedStrokeIndices: Set<Int> = [] { didSet { lastSelectionTap = nil; needsDisplay = true } }
+    var onSelectionActions: ((CGPoint) -> Void)?
+    private var lastSelectionTap: (point: CGPoint, time: TimeInterval)?
+    private var movingSelection = false
     private var selectionStart: CGPoint?
-    private var selectionRect: CGRect? { didSet { needsDisplay = true } }
-
-    func clearSelection() {
-        selectionEnabled = false
-        selectionStart = nil
-        selectionRect = nil
-        selectedIndices = []
-    }
-
+    private var selectionMoveStart: CGPoint?
+    private var selectionMoveOffset = CGSize.zero
+    private var erasePoint: NSPoint?
     var drawn: [[[String: Double]]] = [] { didSet { needsDisplay = true } }
     var paper = "lines" { didSet { geometry = nil; needsDisplay = true } }
     var guideSize: CGFloat = 30 { didSet { needsDisplay = true } }
@@ -117,7 +168,7 @@ private final class InkCanvas: NSView {
     var geometry: PaperGeometry? { didSet { needsDisplay = true } }
     private var current: [[String: Double]] = []
     private var rejectingGesture = false
-    var isDrawing: Bool { !current.isEmpty || selectionStart != nil }
+    var isDrawing: Bool { !current.isEmpty || erasePoint != nil || selectionStart != nil || selectionMoveStart != nil }
     var isSettling = false {
         didSet {
             setAccessibilityHelp(isSettling ? "Sheet moved; wait briefly before writing" : nil)
@@ -126,6 +177,38 @@ private final class InkCanvas: NSView {
     }
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { false }
+    func clearSelectionState() {
+        selectionEnabled = false; selectionRect = nil; selectedStrokeIndices = []
+        selectionStart = nil; selectionMoveStart = nil; selectionMoveOffset = .zero
+        movingSelection = false
+        needsDisplay = true
+    }
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        addCursorRect(bounds, cursor: InkPointers.cursor(pointerMode))
+    }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.string, .fileURL])
+    }
+    required init?(coder: NSCoder) { fatalError("Not supported") }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        let supported = sender.draggingPasteboard.availableType(from: [.fileURL, .string]) != nil
+        dragTarget = supported && (canAcceptDrop?() ?? false) && sender.draggingSourceOperationMask.contains(.copy)
+        return dragTarget ? .copy : []
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        draggingEntered(sender)
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { dragTarget = false }
+    override func concludeDragOperation(_ sender: NSDraggingInfo?) { dragTarget = false }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        defer { dragTarget = false }
+        guard dragTarget, canAcceptDrop?() == true else { return false }
+        return onDrop?(sender.draggingPasteboard, convert(sender.draggingLocation, from: nil)) ?? false
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         if let geometry { geometry.draw(in: bounds) }
@@ -146,21 +229,23 @@ private final class InkCanvas: NSView {
             }
             guide.stroke()
         }
+        NSColor.white.setStroke(); NSColor.white.setFill()
         for (index, stroke) in (drawn + (current.isEmpty ? [] : [current])).enumerated() {
-            let color = selectedIndices.contains(index) ? NSColor.controlAccentColor : NSColor.white
-            color.setStroke(); color.setFill()
             guard let first = stroke.first, let x = first["x"], let y = first["y"] else { continue }
+            let dx = selectedStrokeIndices.contains(index) ? Double(selectionMoveOffset.width) : 0
+            let dy = selectedStrokeIndices.contains(index) ? Double(selectionMoveOffset.height) : 0
             let path = NSBezierPath(); path.lineWidth = 3.5; path.lineCapStyle = .round; path.lineJoinStyle = .round
-            path.move(to: NSPoint(x: x, y: y))
+            path.move(to: NSPoint(x: x + dx, y: y + dy))
             for point in stroke.dropFirst() {
-                if let x = point["x"], let y = point["y"] { path.line(to: NSPoint(x: x, y: y)) }
+                if let x = point["x"], let y = point["y"] { path.line(to: NSPoint(x: x + dx, y: y + dy)) }
             }
             path.stroke()
             if stroke.count == 1 || stroke.allSatisfy({ $0["x"] == x && $0["y"] == y }) {
-                NSBezierPath(ovalIn: NSRect(x: x - 1.75, y: y - 1.75, width: 3.5, height: 3.5)).fill()
+                NSBezierPath(ovalIn: NSRect(x: x + dx - 1.75, y: y + dy - 1.75, width: 3.5, height: 3.5)).fill()
             }
         }
-        if let rect = selectionRect {
+        if let original = selectionRect {
+            let rect = original.offsetBy(dx: selectionMoveOffset.width, dy: selectionMoveOffset.height)
             NSColor.controlAccentColor.withAlphaComponent(0.18).setFill(); rect.fill()
             NSColor.controlAccentColor.setStroke(); NSBezierPath(rect: rect).stroke()
         }
@@ -172,6 +257,10 @@ private final class InkCanvas: NSView {
             let size = message.size(withAttributes: attributes)
             message.draw(at: NSPoint(x: visible.midX - size.width / 2, y: visible.midY - size.height / 2), withAttributes: attributes)
         }
+        if dragTarget {
+            NSColor.controlAccentColor.setStroke()
+            let outline = NSBezierPath(rect: visibleRect.insetBy(dx: 2, dy: 2)); outline.lineWidth = 3; outline.stroke()
+        }
     }
 
     private func point(_ event: NSEvent) -> [String: Double] {
@@ -180,34 +269,79 @@ private final class InkCanvas: NSView {
     }
     override func mouseDown(with event: NSEvent) {
         guard !isSettling else { rejectingGesture = true; return }
-        rejectingGesture = false
-        if selectionEnabled {
-            let p = convert(event.locationInWindow, from: nil)
-            selectionStart = p
-            selectionRect = CGRect(origin: p, size: .zero)
-            selectedIndices = []
-            onSelectionBegin?()
-            return
+        let location = convert(event.locationInWindow, from: nil)
+        // Starting a move invalidates the readings. Wait for a real drag.
+        if !eraserEnabled, let rect = selectionRect, rect.contains(location), !selectedStrokeIndices.isEmpty {
+            selectionMoveStart = location; selectionMoveOffset = .zero; return
         }
-        onStrokeBegin?(); current = [point(event)]; needsDisplay = true
+        lastSelectionTap = nil
+        if selectionEnabled {
+            let p = location
+            selectionStart = p; selectionRect = CGRect(origin: p, size: .zero); return
+        }
+        rejectingGesture = false; onStrokeBegin?()
+        if eraserEnabled {
+            onEraseBegin?()
+            let p = convert(event.locationInWindow, from: nil)
+            erasePoint = p; onErase?(p.x, p.y); return
+        }
+        current = [point(event)]; needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
+        if let start = selectionMoveStart {
+            let p = convert(event.locationInWindow, from: nil)
+            if !movingSelection {
+                guard hypot(p.x - start.x, p.y - start.y) >= 4 else { return }
+                lastSelectionTap = nil
+                guard onSelectionMoveBegin?() == true else { selectionMoveStart = nil; return }
+                movingSelection = true
+            }
+            selectionMoveOffset = CGSize(width: p.x - start.x, height: p.y - start.y); needsDisplay = true; return
+        }
         if let start = selectionStart {
             let p = convert(event.locationInWindow, from: nil)
-            selectionRect = CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
-            return
+            selectionRect = CGRect(x: min(start.x, p.x), y: min(start.y, p.y), width: abs(p.x-start.x), height: abs(p.y-start.y)); return
+        }
+        if let previous = erasePoint {
+            let next = convert(event.locationInWindow, from: nil)
+            let count = max(1, Int(ceil(hypot(next.x - previous.x, next.y - previous.y) / 6)))
+            for i in 1...count {
+                let t = CGFloat(i) / CGFloat(count)
+                onErase?(previous.x + (next.x - previous.x) * t, previous.y + (next.y - previous.y) * t)
+            }
+            erasePoint = next; return
         }
         guard !rejectingGesture, !current.isEmpty else { return }
         current.append(point(event)); needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
-        if rejectingGesture { rejectingGesture = false; return }
-        if selectionStart != nil {
+        if selectionMoveStart != nil {
             mouseDragged(with: event)
-            selectionStart = nil
-            if let rect = selectionRect { onSelection?(rect) }
-            return
+            guard let start = selectionMoveStart else { return }
+            selectionMoveStart = nil
+            if !movingSelection {
+                // Some tablet drivers report two individual clicks.
+                let doubleTap = lastSelectionTap.map {
+                    let elapsed = event.timestamp - $0.time
+                    return elapsed > 0 && elapsed <= NSEvent.doubleClickInterval
+                        && hypot(start.x - $0.point.x, start.y - $0.point.y) <= 14
+                } ?? false
+                if event.clickCount == 2 || doubleTap {
+                    lastSelectionTap = nil
+                    onSelectionActions?(start)
+                } else { lastSelectionTap = (start, event.timestamp) }
+                return
+            }
+            movingSelection = false
+            let offset = selectionMoveOffset; selectionMoveOffset = .zero; needsDisplay = true
+            onSelectionMoveEnd?(offset.width, offset.height); return
         }
+        if selectionStart != nil {
+            mouseDragged(with: event); selectionStart = nil
+            if let rect = selectionRect { onSelection?(rect) }; return
+        }
+        if rejectingGesture { rejectingGesture = false; return }
+        if erasePoint != nil { mouseDragged(with: event); erasePoint = nil; onEraseEnd?(); return }
         guard !current.isEmpty else { return }
         current.append(point(event)); let stroke = current; current = []; onStroke?(stroke); needsDisplay = true
     }
@@ -217,8 +351,11 @@ private final class InkCanvas: NSView {
 final class InkPanel: NSPanel {
     private let preferences: InputPreferences
     private let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 1800, height: 196))
+    var activePointerMode: InkPointerMode { canvas.pointerMode }
     private let scrollSheet = NSScrollView(frame: NSRect(x: 12, y: 58, width: 676, height: 200))
-    private var selectButton: NonActivatingButton?
+    private let fileTabScroll = NSScrollView(frame: NSRect(x: 12, y: 58, width: 132, height: 200))
+    private let fileTabStack = NSStackView()
+    private var fileTabIDs: [UUID] = []
     private let suggestions = NSStackView()
     private let suggestionScroll = NSScrollView(frame: NSRect(x: 12, y: 264, width: 676, height: 32))
     private let mathCandidates = MathCandidateRow(frame: NSRect(x: 12, y: 260, width: 676, height: 40))
@@ -226,6 +363,7 @@ final class InkPanel: NSPanel {
     private let settings = InkSettingsView()
     private let paperMenu = NonActivatingPopup()
     private let guideSizeMenu = NonActivatingPopup()
+    private let suggestionSizeMenu = NonActivatingPopup()
     private let mathReturnMenu = NonActivatingPopup()
     private let delayMenu = NonActivatingPopup()
     private let formulaDelimiterMenu = NonActivatingPopup()
@@ -237,6 +375,10 @@ final class InkPanel: NSPanel {
     private let spaceCheck = NonActivatingCheckbox(checkboxWithTitle: "Add a space after a single word", target: nil, action: nil)
     private let rememberWindowCheck = NonActivatingCheckbox(checkboxWithTitle: "Remember window position and size", target: nil, action: nil)
     private let renderMathCheck = NonActivatingCheckbox(checkboxWithTitle: "Render formulas in suggestions", target: nil, action: nil)
+    private let eraserOneShotCheck = NonActivatingCheckbox(checkboxWithTitle: "Eraser turns off after one gesture", target: nil, action: nil)
+    private var eraserButton: EraserButton?
+    private var penButton: NonActivatingButton?
+    private var selectButton: NonActivatingButton?
     private var catalogue: [(id: String, label: String)] = []
     private var paperIDs: [String] = []
     private let delays = [0.8, 1.2, 2.0, 3.0]
@@ -245,6 +387,7 @@ final class InkPanel: NSPanel {
     private var advanceRevision = 0
     private var settleTask: DispatchWorkItem?
     private var settleRevision = 0
+    private var suppressAdvanceOnce = false
     private var frameObservers: [NSObjectProtocol] = []
     private var displayedCandidates: [String] = []
     private var displayedMathML: [String: String] = [:]
@@ -252,13 +395,13 @@ final class InkPanel: NSPanel {
     private var candidatesStale = false
     var onStroke: (([[String: Double]]) -> Void)?
     var onStrokeBegin: (() -> Void)?
+    var onErase: ((Double, Double) -> Void)?
+    var onEraseBegin: (() -> Void)?
+    var onEraseEnd: (() -> Void)?
     var onUndo: (() -> Void)?
     var onClear: (() -> Void)?
     var onRecognize: (() -> Void)?
     var onSelect: ((String) -> Void)?
-    var onSelectionBegin: (() -> Void)?
-    var onSelection: ((CGRect) -> Void)?
-    var onSelectionCancelled: (() -> Void)?
     var onEditCandidate: ((String) -> Void)?
     var onSpace: (() -> Void)?
     var onBackspace: (() -> Void)?
@@ -266,6 +409,20 @@ final class InkPanel: NSPanel {
     var onOutputTypeChanged: (() -> Void)?
     var onPaperChanged: (() -> Void)?
     var onExport: (() -> Void)?
+    var onPaste: (() -> Void)?
+    var onCopyInk: (() -> Void)?
+    var onCopyCandidate: ((String) -> Void)?
+    var canCopyInk: (() -> Bool)?
+    var canCopyCandidate: (() -> Bool)?
+    var canAcceptDrop: (() -> Bool)?
+    var onDrop: ((NSPasteboard, NSPoint) -> Bool)?
+    var onSelectFile: ((UUID?) -> Void)?
+    var onSelection: ((CGRect) -> Void)?
+    var onSelectionCancelled: (() -> Void)?
+    var onEraseSelection: (() -> Bool)?
+    var makeSelectionMenu: (() -> NSMenu?)?
+    var onSelectionMoveBegin: (() -> Bool)?
+    var onSelectionMoveEnd: ((CGFloat, CGFloat) -> Void)?
 
     init(preferences: InputPreferences = InputPreferences()) {
         self.preferences = preferences
@@ -280,22 +437,44 @@ final class InkPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         canvas.paper = preferences.paper
         canvas.guideSize = CGFloat(preferences.guideSize)
-        canvas.onSelectionBegin = { [weak self] in self?.onSelectionBegin?() }
+        canvas.canAcceptDrop = { [weak self] in self?.canAcceptDrop?() ?? false }
+        canvas.onDrop = { [weak self] board, point in self?.onDrop?(board, point) ?? false }
         canvas.onSelection = { [weak self] rect in self?.onSelection?(rect) }
+        canvas.onSelectionActions = { [weak self] point in
+            guard let self, let menu = self.makeSelectionMenu?() else { return }
+            menu.popUp(positioning: nil, at: point, in: self.canvas)
+        }
+        canvas.onSelectionMoveBegin = { [weak self] in self?.onSelectionMoveBegin?() ?? false }
+        canvas.onSelectionMoveEnd = { [weak self] x, y in self?.onSelectionMoveEnd?(x, y) }
         canvas.onStrokeBegin = { [weak self] in self?.cancelAutomaticAdvance(); self?.onStrokeBegin?() }
+        canvas.onErase = { [weak self] x, y in self?.onErase?(x, y) }
+        canvas.onEraseBegin = { [weak self] in self?.onEraseBegin?() }
+        canvas.onEraseEnd = { [weak self] in
+            guard let self else { return }
+            if self.preferences.eraserOneShot { self.setEraser(false) }
+            self.onEraseEnd?()
+        }
         canvas.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.onStroke?(stroke)
+            if self.suppressAdvanceOnce { self.suppressAdvanceOnce = false; return }
             if let x = stroke.last?["x"] { self.scheduleAutomaticAdvance(afterStrokeAt: x) }
         }
         scrollSheet.documentView = canvas; scrollSheet.hasHorizontalScroller = true; scrollSheet.autohidesScrollers = true
         scrollSheet.drawsBackground = false; scrollSheet.borderType = .bezelBorder
         scrollSheet.autoresizingMask = [.width, .height]
         contentView?.addSubview(scrollSheet)
+        fileTabStack.orientation = .vertical; fileTabStack.alignment = .leading; fileTabStack.spacing = 4
+        fileTabScroll.documentView = fileTabStack; fileTabScroll.drawsBackground = false
+        fileTabScroll.hasVerticalScroller = true; fileTabScroll.autohidesScrollers = true
+        fileTabScroll.autoresizingMask = [.height]; fileTabScroll.isHidden = true
+        fileTabScroll.setAccessibilityLabel("Open InkML files")
+        contentView?.addSubview(fileTabScroll)
         suggestions.orientation = .horizontal; suggestions.spacing = 6
         suggestions.frame = NSRect(x: 0, y: 0, width: 676, height: 32)
         suggestionScroll.documentView = suggestions; suggestionScroll.drawsBackground = false
-        suggestionScroll.hasHorizontalScroller = false; suggestionScroll.autoresizingMask = [.width, .minYMargin]
+        suggestionScroll.hasHorizontalScroller = true; suggestionScroll.autohidesScrollers = true; suggestionScroll.autoresizingMask = [.width, .minYMargin]
+        suggestionScroll.setAccessibilityHelp("Scroll horizontally for more suggestions")
         contentView?.addSubview(suggestionScroll)
         mathCandidates.autoresizingMask = [.width, .minYMargin]; mathCandidates.isHidden = true
         mathCandidates.onChoose = { [weak self] index in
@@ -309,7 +488,7 @@ final class InkPanel: NSPanel {
         contentView?.addSubview(mathCandidates)
 
         func button(_ title: String, _ selector: Selector, _ frame: NSRect, _ mask: NSView.AutoresizingMask = [.minYMargin], symbol: String? = nil) -> NSButton {
-            let control = NonActivatingButton(title: title, target: self, action: selector)
+            let control: NonActivatingButton = symbol == "eraser" ? EraserButton(title: title, target: self, action: selector) : NonActivatingButton(title: title, target: self, action: selector)
             control.symbolName = symbol
             control.frame = frame; control.autoresizingMask = mask; contentView?.addSubview(control); return control
         }
@@ -323,19 +502,33 @@ final class InkPanel: NSPanel {
         outputTypeMenu.target = self; outputTypeMenu.action = #selector(outputTypePressed)
         contentView?.addSubview(outputTypeMenu)
         _ = button("⌫", #selector(backspacePressed), NSRect(x: 498, y: 307, width: 46, height: 30), [.minXMargin, .minYMargin])
-        let select = button("Select", #selector(selectPressed), NSRect(x: 550, y: 307, width: 77, height: 30),
-                            [.minXMargin, .minYMargin], symbol: "rectangle.dashed")
-        select.setAccessibilityLabel("Select strokes")
-        select.toolTip = "Select strokes to correct. Choose again to resume writing."
-        selectButton = select as? NonActivatingButton
+        let copy = button("", #selector(copyPressed(_:)), NSRect(x: 444, y: 307, width: 48, height: 30), [.minXMargin, .minYMargin], symbol: "doc.on.doc")
+        copy.setAccessibilityLabel("Copy"); copy.toolTip = "Copy ink or a suggestion"
+        let paste = EraserButton(title: "Paste", target: self, action: #selector(pastePressed(_:)))
+        paste.frame = NSRect(x: 548, y: 307, width: 80, height: 30); paste.autoresizingMask = [.minXMargin, .minYMargin]
+        paste.symbolName = "doc.on.clipboard"; paste.toolTip = "Paste into writing sheet"
+        paste.setAccessibilityHelp("Paste text, LaTeX or InkML into the writing sheet")
+        contentView?.addSubview(paste)
         _ = button("⚙", #selector(settingsPressed), NSRect(x: 633, y: 307, width: 55, height: 30), [.minXMargin, .minYMargin])
         _ = button("Clear ink", #selector(clearPressed), NSRect(x: 12, y: 14, width: 100, height: 32), [], symbol: "trash")
         _ = button("Undo stroke", #selector(undoPressed), NSRect(x: 116, y: 14, width: 132, height: 32), [], symbol: "arrow.uturn.backward")
         _ = button("Space", #selector(spacePressed), NSRect(x: 260, y: 14, width: 180, height: 32), [.minXMargin, .maxXMargin], symbol: "space")
+        let select = button("Select", #selector(selectPressed), NSRect(x: 365, y: 307, width: 72, height: 30), [.minYMargin], symbol: "rectangle.dashed")
+        selectButton = select as? NonActivatingButton; select.setAccessibilityLabel("Select strokes"); select.toolTip = "Select strokes to correct"
+        let pen = button("", #selector(penPressed), NSRect(x: 444, y: 14, width: 58, height: 32), [.minXMargin], symbol: "pencil.tip")
+        penButton = pen as? NonActivatingButton
+        pen.setAccessibilityLabel("Pen"); pen.toolTip = "Pen"
+        let eraser = button("", #selector(eraserPressed(_:)), NSRect(x: 506, y: 14, width: 66, height: 32), [.minXMargin], symbol: "eraser")
+        eraserButton = eraser as? EraserButton
+        eraserButton?.onLongPress = { [weak self] in self?.showEraserMenu() }
+        eraser.setAccessibilityLabel("Eraser"); eraser.toolTip = "Eraser — hold for modes"
+        eraser.setAccessibilityHelp("Toggle eraser; hold to choose whether it stays active")
+        setEraser(false)
         _ = button("Recognize", #selector(recognizePressed), NSRect(x: 578, y: 14, width: 110, height: 32), [.minXMargin], symbol: "text.viewfinder")
-        status.frame = NSRect(x: 365, y: 312, width: 120, height: 20)
-        status.autoresizingMask = [.minYMargin]; status.textColor = .white; contentView?.addSubview(status)
+        status.frame = NSRect(x: 12, y: 46, width: 676, height: 12)
+        status.font = .systemFont(ofSize: 9); status.autoresizingMask = [.width]; status.textColor = .white; contentView?.addSubview(status)
         setupSettings()
+        applySuggestionSize()
         center()
         restoreWindowFrame()
         synchronizeSheetHeight()
@@ -385,6 +578,9 @@ final class InkPanel: NSPanel {
             field.autoresizingMask = [.minYMargin]; settings.addSubview(field)
         }
         label("Settings", 313)
+        let gestures = NonActivatingButton(title: "Gestures…", target: self, action: #selector(gesturesPressed(_:)))
+        gestures.frame = NSRect(x: 210, y: 305, width: 170, height: 30); gestures.autoresizingMask = [.minXMargin, .minYMargin]
+        settings.addSubview(gestures)
         let export = NonActivatingButton(title: "Export InkML…", target: self, action: #selector(exportPressed))
         export.frame = NSRect(x: 400, y: 305, width: 175, height: 30); export.autoresizingMask = [.minXMargin, .minYMargin]
         settings.addSubview(export)
@@ -392,15 +588,25 @@ final class InkPanel: NSPanel {
         done.frame = NSRect(x: 590, y: 305, width: 90, height: 30); done.autoresizingMask = [.minXMargin, .minYMargin]
         settings.addSubview(done)
         for (checkbox, y, selected) in [(advanceCheck, 270, preferences.advance), (previewCheck, 238, preferences.preview), (spaceCheck, 206, preferences.space)] {
-            checkbox.frame = NSRect(x: 20, y: y, width: 396, height: 26); checkbox.autoresizingMask = [.minYMargin]
+            checkbox.frame = NSRect(x: 20, y: y, width: 550, height: 26); checkbox.autoresizingMask = [.minYMargin]
             checkbox.state = selected ? .on : .off; checkbox.target = self; checkbox.action = #selector(preferencesPressed)
             settings.addSubview(checkbox)
         }
+        let suggestionLabel = NSTextField(labelWithString: "Suggestion size")
+        suggestionLabel.frame = NSRect(x: 430, y: 270, width: 250, height: 22)
+        suggestionLabel.textColor = .white; suggestionLabel.autoresizingMask = [.minXMargin, .minYMargin]
+        settings.addSubview(suggestionLabel)
+        suggestionSizeMenu.frame = NSRect(x: 430, y: 235, width: 250, height: 30)
+        suggestionSizeMenu.autoresizingMask = [.minXMargin, .minYMargin]
+        suggestionSizeMenu.addItems(withTitles: ["Standard", "Large", "Extra large"])
+        suggestionSizeMenu.selectItem(at: preferences.suggestionSize)
+        suggestionSizeMenu.target = self; suggestionSizeMenu.action = #selector(suggestionSizePressed)
+        settings.addSubview(suggestionSizeMenu)
         let returnLabel = NSTextField(labelWithString: "After editing a formula")
-        returnLabel.frame = NSRect(x: 430, y: 267, width: 250, height: 22)
+        returnLabel.frame = NSRect(x: 430, y: 207, width: 250, height: 22)
         returnLabel.textColor = .white; returnLabel.autoresizingMask = [.minXMargin, .minYMargin]
         settings.addSubview(returnLabel)
-        mathReturnMenu.frame = NSRect(x: 430, y: 234, width: 250, height: 30)
+        mathReturnMenu.frame = NSRect(x: 430, y: 174, width: 250, height: 30)
         mathReturnMenu.autoresizingMask = [.minXMargin, .minYMargin]
         mathReturnMenu.addItems(withTitles: ["Return to suggestions", "Redraw as handwriting"])
         mathReturnMenu.selectItem(at: preferences.mathEditorReturn == "ink" ? 1 : 0)
@@ -438,6 +644,11 @@ final class InkPanel: NSPanel {
         renderMathCheck.state = preferences.renderMath ? .on : .off
         renderMathCheck.target = self; renderMathCheck.action = #selector(renderMathPressed)
         settings.addSubview(renderMathCheck)
+        eraserOneShotCheck.frame = NSRect(x: 405, y: 8, width: 275, height: 26)
+        eraserOneShotCheck.autoresizingMask = [.minXMargin, .minYMargin]
+        eraserOneShotCheck.state = preferences.eraserOneShot ? .on : .off
+        eraserOneShotCheck.target = self; eraserOneShotCheck.action = #selector(eraserOneShotPressed)
+        settings.addSubview(eraserOneShotCheck)
         let resetWindow = NonActivatingButton(title: "Reset window position and size", target: self, action: #selector(resetWindowPressed))
         resetWindow.frame = NSRect(x: 405, y: 36, width: 275, height: 30)
         resetWindow.autoresizingMask = [.minXMargin, .minYMargin]
@@ -447,20 +658,25 @@ final class InkPanel: NSPanel {
     }
 
     func update(strokes: [[[String: Double]]]) { canvas.drawn = strokes }
+    func suppressNextAutomaticAdvance() { suppressAdvanceOnce = true }
+    func showGestureSelection(_ rect: CGRect, indices: [Int]) { canvas.selectionRect = rect; canvas.selectedStrokeIndices = Set(indices) }
+    func moveSelectionOutline(dx: CGFloat, dy: CGFloat) { canvas.selectionRect = canvas.selectionRect?.offsetBy(dx: dx, dy: dy) }
     func showStatus(_ message: String) { status.stringValue = message }
     func showCandidates(_ candidates: [String], mathmls: [String: String] = [:], formulaMode: Bool = false) {
         displayedCandidates = candidates; displayedMathML = mathmls; displayedFormulaMode = formulaMode; candidatesStale = false
-        let rendered = preferences.renderMath && mathCandidates.show(candidates, mathmls: mathmls, formulaMode: formulaMode, stale: false)
+        let rendered = preferences.renderMath && mathCandidates.show(candidates, mathmls: mathmls, formulaMode: formulaMode, stale: false, size: preferences.suggestionSize)
         mathCandidates.isHidden = !rendered; suggestionScroll.isHidden = rendered
         for view in suggestions.arrangedSubviews { suggestions.removeArrangedSubview(view); view.removeFromSuperview() }
         var width: CGFloat = 0
         for (index, text) in candidates.enumerated() {
             let button = CandidateButton(title: text, target: self, action: #selector(candidatePressed(_:)))
             button.onLongPress = { [weak self, weak button] in
-                guard let self, let button, button.superview != nil, !self.candidatesStale,
+                guard let self, let button, !self.candidatesStale,
                       self.suggestions.arrangedSubviews.contains(where: { $0 === button }) else { return }
                 self.onEditCandidate?(text)
             }
+            button.titleSize = [13, 18, 24][preferences.suggestionSize]
+            button.font = .systemFont(ofSize: button.titleSize)
             button.onDrag = { [weak self] dx in
                 guard let self else { return }
                 let clip = self.suggestionScroll.contentView
@@ -472,14 +688,14 @@ final class InkPanel: NSPanel {
             button.toolTip = "Insert \(text)"; suggestions.addArrangedSubview(button)
             width += max(60, button.intrinsicContentSize.width) + suggestions.spacing
         }
-        suggestions.setFrameSize(NSSize(width: max(suggestionScroll.contentSize.width, width), height: 32))
+        suggestions.setFrameSize(NSSize(width: max(suggestionScroll.contentSize.width, width), height: suggestionScroll.contentSize.height))
         suggestionScroll.contentView.scroll(to: .zero); suggestionScroll.reflectScrolledClipView(suggestionScroll.contentView)
     }
     @discardableResult
     func markCandidatesStale() -> Bool {
         candidatesStale = true
         if !mathCandidates.isHidden {
-            _ = mathCandidates.show(displayedCandidates, mathmls: displayedMathML, formulaMode: displayedFormulaMode, stale: true)
+            _ = mathCandidates.show(displayedCandidates, mathmls: displayedMathML, formulaMode: displayedFormulaMode, stale: true, size: preferences.suggestionSize)
         }
         let buttons = suggestions.arrangedSubviews.compactMap { $0 as? NSButton }
         for button in buttons {
@@ -504,6 +720,36 @@ final class InkPanel: NSPanel {
     }
     var paperSize: NSSize { canvas.bounds.size }
     var visiblePaperWidth: CGFloat { scrollSheet.contentSize.width }
+    var visiblePaperOrigin: CGFloat { scrollSheet.contentView.bounds.origin.x }
+    func setFileTabs(_ tabs: [InkSession.FileTab], selected: UUID?) {
+        fileTabIDs = tabs.map(\.id)
+        for view in fileTabStack.arrangedSubviews { fileTabStack.removeArrangedSubview(view); view.removeFromSuperview() }
+        let entries: [(String, UUID?)] = [("Writing", nil)] + tabs.map { ($0.title, Optional($0.id)) }
+        for (index, entry) in entries.enumerated() {
+            let button = NonActivatingButton(title: entry.0, target: self, action: #selector(fileTabPressed(_:)))
+            button.tag = index - 1; button.recommended = entry.1 == selected; button.toolTip = entry.0
+            button.setAccessibilityLabel(entry.0); button.setAccessibilityValue(button.recommended ? "Selected" : "Not selected")
+            button.widthAnchor.constraint(equalToConstant: 124).isActive = true
+            button.heightAnchor.constraint(equalToConstant: 30).isActive = true
+            fileTabStack.addArrangedSubview(button)
+        }
+        let visible = !tabs.isEmpty
+        fileTabScroll.isHidden = !visible
+        let inset: CGFloat = visible ? 140 : 0
+        let bounds = contentView?.bounds ?? .zero
+        scrollSheet.setFrameOrigin(NSPoint(x: 12 + inset, y: scrollSheet.frame.origin.y))
+        scrollSheet.setFrameSize(NSSize(width: max(1, bounds.width - 24 - inset), height: scrollSheet.frame.height))
+        fileTabScroll.setFrameSize(NSSize(width: 132, height: scrollSheet.frame.height))
+        fileTabStack.setFrameSize(NSSize(width: 124, height: max(fileTabScroll.contentSize.height, CGFloat(entries.count * 34))))
+    }
+    @objc private func fileTabPressed(_ sender: NSButton) {
+        guard sender.tag == -1 || fileTabIDs.indices.contains(sender.tag) else { return }
+        onSelectFile?(sender.tag == -1 ? nil : fileTabIDs[sender.tag])
+    }
+    func revealPastedInk(upTo x: CGFloat) {
+        let desired = max(0, x - scrollSheet.contentSize.width * 0.8)
+        scrollTo(desired)
+    }
     var paperBaseline: CGFloat { canvas.baseline }
     func setPaper(_ id: String, geometry: PaperGeometry?) { canvas.paper = id; canvas.guideSize = CGFloat(preferences.guideSize); canvas.geometry = geometry }
     var isSettling: Bool { canvas.isSettling }
@@ -564,31 +810,101 @@ final class InkPanel: NSPanel {
     }
     @objc private func backPressed() { moveSheet(-1) }
     @objc private func continuePressed() { moveSheet(1) }
-    var selectionEnabled: Bool { canvas.selectionEnabled }
+    @objc private func undoPressed() { cancelAutomaticAdvance(); onUndo?() }
+    @objc private func penPressed() { cancelAutomaticAdvance(); clearSelection(); setEraser(false) }
     @objc private func selectPressed() {
-        cancelAutomaticAdvance()
-        if canvas.selectionEnabled {
-            clearSelection()
-            onSelectionCancelled?()
-            return
-        }
-        canvas.selectionEnabled = true
-        onSelectionBegin?()
-        selectButton?.recommended = true
-        selectButton?.setAccessibilityValue("On")
-        selectButton?.needsDisplay = true
-        showStatus("Drag around ink")
-    }
-    func highlightSelection(_ indices: [Int]) {
-        canvas.selectedIndices = Set(indices)
+        cancelAutomaticAdvance(); setEraser(false); canvas.selectionEnabled = true
+        selectButton?.recommended = true; selectButton?.needsDisplay = true
+        penButton?.recommended = false; penButton?.needsDisplay = true
+        showStatus("Drag around ink to correct")
     }
     func clearSelection() {
-        canvas.clearSelection()
-        selectButton?.recommended = false
-        selectButton?.setAccessibilityValue("Off")
-        selectButton?.needsDisplay = true
+        canvas.clearSelectionState()
+        selectButton?.recommended = false; selectButton?.needsDisplay = true
+        penButton?.recommended = !canvas.eraserEnabled; penButton?.needsDisplay = true
+        penButton?.setAccessibilityValue(canvas.eraserEnabled ? "Off" : "On")
+        onSelectionCancelled?()
     }
-    @objc private func undoPressed() { cancelAutomaticAdvance(); onUndo?() }
+    @objc private func eraserPressed(_ sender: EraserButton) {
+        guard !sender.longPressTriggered else { return }
+        let removedSelection = onEraseSelection?() ?? false
+        clearSelection()
+        cancelAutomaticAdvance()
+        setEraser(removedSelection ? !preferences.eraserOneShot : !canvas.eraserEnabled)
+    }
+    private func showEraserMenu() {
+        guard let eraserButton else { return }
+        let menu = NSMenu()
+        for (title, oneShot) in [("One gesture", true), ("Stay active", false)] {
+            let item = NSMenuItem(title: title, action: #selector(eraserModePressed(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = oneShot
+            item.state = preferences.eraserOneShot == oneShot ? .on : .off
+            menu.addItem(item)
+        }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: eraserButton.bounds.height), in: eraserButton)
+    }
+    @objc private func eraserModePressed(_ sender: NSMenuItem) {
+        guard let oneShot = sender.representedObject as? Bool else { return }
+        clearSelection()
+        preferences.eraserOneShot = oneShot
+        eraserOneShotCheck.state = oneShot ? .on : .off
+        setEraser(true)
+    }
+    private func setEraser(_ enabled: Bool) {
+        canvas.eraserEnabled = enabled; eraserButton?.recommended = enabled
+        penButton?.recommended = !enabled
+        penButton?.setAccessibilityValue(enabled ? "Off" : "On")
+        penButton?.needsDisplay = true
+        eraserButton?.setAccessibilityValue(enabled ? "On" : "Off")
+        eraserButton?.needsDisplay = true
+    }
+    @objc private func eraserOneShotPressed() { preferences.eraserOneShot = eraserOneShotCheck.state == .on }
+    func makeGestureMenu() -> NSMenu {
+        let menu = NSMenu(); menu.autoenablesItems = false
+        for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture), ("Circle ink to select", "lasso", preferences.lassoGesture)] {
+            let item = NSMenuItem(title: title, action: #selector(gestureSettingPressed(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = key; item.state = enabled ? .on : .off; menu.addItem(item)
+        }
+        return menu
+    }
+    @objc private func gesturesPressed(_ sender: NSButton) {
+        makeGestureMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
+    }
+    @objc private func gestureSettingPressed(_ sender: NSMenuItem) {
+        switch sender.representedObject as? String {
+        case "scratch": preferences.scratchOutGesture.toggle()
+        case "lasso": preferences.lassoGesture.toggle()
+        default: break
+        }
+    }
+    @objc private func pastePressed(_ sender: EraserButton) {
+        guard !sender.longPressTriggered else { return }
+        cancelAutomaticAdvance(); onPaste?()
+    }
+    @objc private func copyPressed(_ sender: NSButton) {
+        makeCopyMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
+    }
+    func makeCopyMenu() -> NSMenu {
+        let menu = NSMenu()
+        let ink = NSMenuItem(title: "Copy ink as InkML", action: #selector(copyInkPressed(_:)), keyEquivalent: "")
+        ink.target = self; ink.isEnabled = canCopyInk?() ?? false; menu.addItem(ink)
+        let candidate = NSMenuItem(title: "Copy suggestion", action: nil, keyEquivalent: "")
+        let submenu = NSMenu(); submenu.autoenablesItems = false
+        for (index, text) in displayedCandidates.enumerated() {
+            let item = NSMenuItem(title: "\(index + 1). \(text)", action: #selector(copyCandidatePressed(_:)), keyEquivalent: "")
+            item.target = self; item.representedObject = text; item.isEnabled = !candidatesStale && (canCopyCandidate?() ?? false)
+            submenu.addItem(item)
+        }
+        candidate.submenu = submenu; candidate.isEnabled = !submenu.items.isEmpty && !candidatesStale && (canCopyCandidate?() ?? false)
+        menu.addItem(candidate)
+        menu.autoenablesItems = false
+        return menu
+    }
+    @objc private func copyInkPressed(_ sender: NSMenuItem) { onCopyInk?() }
+    @objc private func copyCandidatePressed(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        onCopyCandidate?(text)
+    }
     @objc private func clearPressed() { cancelAutomaticAdvance(); onClear?() }
     @objc private func recognizePressed() { cancelAutomaticAdvance(); onRecognize?() }
     @objc private func spacePressed() { cancelAutomaticAdvance(); onSpace?() }
@@ -607,6 +923,26 @@ final class InkPanel: NSPanel {
     }
     @objc private func renderMathPressed() {
         preferences.renderMath = renderMathCheck.state == .on
+        let stale = candidatesStale
+        showCandidates(displayedCandidates, mathmls: displayedMathML, formulaMode: displayedFormulaMode)
+        if stale { _ = markCandidatesStale() }
+    }
+    private func applySuggestionSize() {
+        guard let content = contentView else { return }
+        let level = preferences.suggestionSize
+        let extra: CGFloat = [0, 16, 38][level]
+        let height = content.bounds.height
+        suggestionScroll.frame = NSRect(x: 12, y: height - 86 - extra, width: content.bounds.width - 24, height: 32 + extra)
+        mathCandidates.frame = NSRect(x: 12, y: height - 90 - extra, width: content.bounds.width - 24, height: 40 + extra)
+        scrollSheet.setFrameSize(NSSize(width: scrollSheet.frame.width, height: height - 150 - extra))
+        fileTabScroll.setFrameSize(NSSize(width: fileTabScroll.frame.width, height: scrollSheet.frame.height))
+        synchronizeSheetHeight()
+    }
+    @objc private func suggestionSizePressed() {
+        let level = suggestionSizeMenu.indexOfSelectedItem
+        guard (0...2).contains(level) else { return }
+        preferences.suggestionSize = level
+        applySuggestionSize()
         let stale = candidatesStale
         showCandidates(displayedCandidates, mathmls: displayedMathML, formulaMode: displayedFormulaMode)
         if stale { _ = markCandidatesStale() }

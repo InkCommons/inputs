@@ -1,5 +1,24 @@
 import AppKit
 
+private final class FakeDrag: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard(name: .init(UUID().uuidString))
+    var draggingDestinationWindow: NSWindow? = nil
+    var draggingSourceOperationMask: NSDragOperation = .copy
+    var draggingLocation: NSPoint = .zero
+    var draggedImageLocation: NSPoint = .zero
+    var draggedImage: NSImage? = nil
+    var draggingSource: Any? = nil
+    var draggingSequenceNumber: Int = 1
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight = .none
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    override func namesOfPromisedFilesDropped(atDestination dropDestination: URL) -> [String]? { nil }
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions = [], for view: NSView?, classes classArray: [AnyClass], searchOptions: [NSPasteboard.ReadingOptionKey : Any] = [:], using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {}
+    func resetSpringLoading() {}
+}
+
 @main struct InkPanelTests {
     static func main() {
         _ = NSApplication.shared
@@ -9,6 +28,7 @@ import AppKit
         let preferences = InputPreferences(defaults: defaults)
         let panel = InkPanel(preferences: preferences)
         precondition(panel.becomesKeyOnlyIfNeeded)
+        precondition(panel.activePointerMode == .pen)
         panel.showCandidates(["bonjour", "bonsoir"])
         func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap { descendants($0) } }
         guard let content = panel.contentView else { fatalError("No panel content") }
@@ -22,11 +42,36 @@ import AppKit
         precondition(typeMenu.sendAction(typeMenu.action, to: typeMenu.target))
         precondition(preferences.outputType == "auto" && typeChanges == 2)
         func button(_ title: String) -> NSButton {
-            guard let item = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title }) else {
+            guard let item = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.title == title || $0.accessibilityLabel() == title }) else {
                 fatalError("Button not found: \(title)")
             }
             return item
         }
+        let gestureMenu = panel.makeGestureMenu()
+        guard let scratchSetting = gestureMenu.item(withTitle: "Scratch out ink"),
+              let lassoSetting = gestureMenu.item(withTitle: "Circle ink to select") else { fatalError("No gesture settings") }
+        precondition(scratchSetting.state == .on && lassoSetting.state == .on)
+        _ = panel.perform(scratchSetting.action!, with: scratchSetting)
+        _ = panel.perform(lassoSetting.action!, with: lassoSetting)
+        precondition(!InputPreferences(defaults: defaults).scratchOutGesture && !InputPreferences(defaults: defaults).lassoGesture)
+        _ = panel.perform(scratchSetting.action!, with: scratchSetting)
+        _ = panel.perform(lassoSetting.action!, with: lassoSetting)
+        precondition(preferences.scratchOutGesture && preferences.lassoGesture)
+        var pastes = 0
+        panel.onPaste = { pastes += 1 }
+        button("Paste").performClick(nil)
+        precondition(pastes == 1, "Paste button must target the writing sheet")
+        var inkCopies = 0, copiedCandidate: String?
+        panel.onCopyInk = { inkCopies += 1 }; panel.onCopyCandidate = { copiedCandidate = $0 }
+        panel.canCopyInk = { true }; panel.canCopyCandidate = { true }
+        precondition(button("Copy").accessibilityLabel() == "Copy")
+        _ = panel.perform(NSSelectorFromString("copyInkPressed:"), with: NSMenuItem())
+        let copyMenu = panel.makeCopyMenu()
+        guard let choices = copyMenu.item(withTitle: "Copy suggestion")?.submenu else { fatalError("No copy suggestion menu") }
+        precondition(choices.items.count == 2)
+        let secondCopy = choices.items[1]
+        _ = panel.perform(secondCopy.action!, with: secondCopy)
+        precondition(inkCopies == 1 && copiedCandidate == "bonsoir", "Copy must use the chosen suggestion")
         let candidate = button("bonjour")
         precondition(!candidate.acceptsFirstResponder && !candidate.needsPanelToBecomeKey)
         var selected: String?
@@ -43,7 +88,7 @@ import AppKit
         precondition(updated.isEnabled)
         updated.performClick(nil)
         precondition(selected == "bonjour encore")
-        let manyReadings = (0..<4).map { "a long formula candidate number \($0) with several terms" }
+        let manyReadings = (0..<16).map { "candidate number \($0)" }
         panel.showCandidates(manyReadings)
         selected = nil
         let firstReading = button(manyReadings[0])
@@ -69,9 +114,9 @@ import AppKit
         firstReading.mouseDragged(with: candidateEvent(.leftMouseDragged, start.x - 100))
         firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x - 100))
         precondition(readingScroll.contentView.bounds.origin.x > 0 && selected == nil, "Dragging suggestions must scroll without selecting")
+        panel.showCandidates(["bonjour encore"])
         edited = nil
         firstReading.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
-        panel.showCandidates(["bonjour encore"])
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
         firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
         precondition(edited == nil && selected == nil, "A detached button must not edit a new reading")
@@ -101,6 +146,32 @@ import AppKit
         space.performClick(nil)
         precondition(spaces == 1)
         guard let scroll = descendants(content).compactMap({ $0 as? NSScrollView }).first else { fatalError("No writing sheet") }
+        precondition(abs(panel.visiblePaperWidth - scroll.contentSize.width) < 0.5, "Synthetic ink must use the visible width, not the longer sheet")
+        let beforeTabs = scroll.frame.width
+        let firstTab = InkSession.FileTab(id: UUID(), title: "first.inkml")
+        let secondTab = InkSession.FileTab(id: UUID(), title: "second.inkml")
+        var chosenTab: UUID?
+        panel.onSelectFile = { chosenTab = $0 }
+        panel.setFileTabs([firstTab, secondTab], selected: firstTab.id)
+        precondition(scroll.frame.width < beforeTabs && button("Writing").accessibilityLabel() == "Writing")
+        button("second.inkml").performClick(nil)
+        precondition(chosenTab == secondTab.id, "A file tab must select the corresponding page")
+        panel.setFileTabs([], selected: nil)
+        precondition(abs(scroll.frame.width - beforeTabs) < 0.5)
+        guard let dropCanvas = scroll.documentView else { fatalError("No writing canvas") }
+        let drag = FakeDrag()
+        drag.draggingPasteboard.setString("synthetic text", forType: .string)
+        drag.draggingLocation = dropCanvas.convert(NSPoint(x: 80, y: 70), to: nil)
+        var dropped: NSPoint?
+        panel.canAcceptDrop = { true }
+        panel.onDrop = { board, point in
+            guard board.string(forType: .string) == "synthetic text" else { return false }
+            dropped = point; return true
+        }
+        precondition(dropCanvas.draggingEntered(drag) == .copy && dropCanvas.performDragOperation(drag))
+        precondition(abs((dropped?.x ?? -100) - 80) < 0.5 && abs((dropped?.y ?? -100) - 70) < 0.5)
+        dropped = nil; panel.canAcceptDrop = { false }
+        precondition(dropCanvas.draggingEntered(drag).isEmpty && !dropCanvas.performDragOperation(drag) && dropped == nil)
         precondition(panel.styleMask.contains(.resizable))
         let initialSheetWidth = scroll.contentSize.width
         panel.setContentSize(NSSize(width: 1100, height: 350))
@@ -133,6 +204,7 @@ import AppKit
         precondition(moved >= visibleWidth * 0.6 && moved <= visibleWidth * 0.8 + 1)
         precondition(panel.isSettling)
         guard let canvas = scroll.documentView else { fatalError("No canvas") }
+        canvas.resetCursorRects()
         func mouse(_ type: NSEvent.EventType) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: NSPoint(x: 50, y: 50), modifierFlags: [], timestamp: 0,
                                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
@@ -148,46 +220,82 @@ import AppKit
         canvas.mouseDown(with: mouse(.leftMouseDown))
         canvas.mouseUp(with: mouse(.leftMouseUp))
         precondition(begins == 1 && completed == 1)
-        var selectedRect: CGRect?
-        var cancellations = 0
-        panel.onSelectionBegin = { panel.showCandidates([]) }
-        panel.onSelection = {
-            selectedRect = $0
-            panel.showCandidates(["x+1", "x-1"], formulaMode: true)
-        }
-        panel.onSelectionCancelled = { cancellations += 1 }
-        let select = button("Select")
-        precondition(select.frame.minX > button("⌫").frame.maxX && select.frame.maxX < button("⚙").frame.minX)
-        select.performClick(nil)
-        precondition(panel.selectionEnabled)
-        func at(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: canvas.convert(location, to: nil), modifierFlags: [], timestamp: 0,
-                               windowNumber: panel.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1)!
-        }
-        canvas.mouseDown(with: at(.leftMouseDown, NSPoint(x: 90, y: 65)))
-        canvas.mouseDragged(with: at(.leftMouseDragged, NSPoint(x: 25, y: 8)))
-        canvas.mouseUp(with: at(.leftMouseUp, NSPoint(x: 20, y: 5)))
-        precondition(selectedRect == CGRect(x: 20, y: 5, width: 70, height: 60))
-        precondition(begins == 1 && completed == 1, "Selecting must never draw")
-        content.layoutSubtreeIfNeeded()
-        let held = button("x-1")
-        let point = held.convert(NSPoint(x: held.bounds.midX, y: held.bounds.midY), to: nil)
-        func holdEvent(_ type: NSEvent.EventType) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
-                               windowNumber: panel.windowNumber, context: nil, eventNumber: 4, clickCount: 1, pressure: 1)!
-        }
-        selected = nil
-        edited = nil
-        held.mouseDown(with: holdEvent(.leftMouseDown))
-        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
-        held.mouseUp(with: holdEvent(.leftMouseUp))
-        precondition(edited == "x-1" && selected == nil, "Holding a second reading of the selection must only request editing")
-        panel.onSelectionBegin = nil
-        panel.onSelection = nil
-        select.performClick(nil)
-        precondition(!panel.selectionEnabled)
+        var erased = 0, eraseBegan = 0, eraseEnded = 0
+        panel.onErase = { _, _ in erased += 1 }
+        panel.onEraseBegin = { eraseBegan += 1 }
+        panel.onEraseEnd = { eraseEnded += 1 }
+        button("Eraser").performClick(nil)
+        precondition(panel.activePointerMode == .eraser)
+        canvas.resetCursorRects()
         canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
-        precondition(cancellations == 1 && begins == 2 && completed == 2, "Toggle selection off to resume writing")
+        precondition(erased > 0 && eraseBegan == 1 && eraseEnded == 1 && completed == 1)
+        preferences.eraserOneShot = true
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(eraseEnded == 2)
+        precondition(panel.activePointerMode == .pen, "one-shot eraser must restore the pen pointer")
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(completed == 2, "one-shot eraser must return to writing")
+        button("Eraser").performClick(nil)
+        button("Pen").performClick(nil)
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(completed == 3, "pen button must return to writing")
+        var selectionCount = 0
+        panel.onSelection = { _ in selectionCount += 1 }
+        button("Select strokes").performClick(nil)
+        precondition(panel.activePointerMode == .selection)
+        canvas.resetCursorRects()
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(selectionCount == 1 && completed == 3, "selection must not create ink")
+        panel.showGestureSelection(CGRect(x: 20, y: 20, width: 80, height: 50), indices: [0])
+        panel.showCandidates(["x+1", "x-1"], formulaMode: true)
+        let held = button("x-1")
+        selected = nil; edited = nil
+        held.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        held.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
+        precondition(edited == "x-1" && selected == nil, "A hold must edit the chosen selection reading")
+        var move: CGPoint?
+        var moves = 0, menus = 0
+        panel.makeSelectionMenu = { menus += 1; return nil }
+        panel.onSelectionMoveBegin = { moves += 1; return true }
+        panel.onSelectionMoveEnd = { x, y in move = CGPoint(x: x, y: y) }
+        func at(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1, time: Double = 0) -> NSEvent {
+            let location = canvas.convert(NSPoint(x: x, y: y), to: nil)
+            return NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: time,
+                windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: clicks, pressure: 1)!
+        }
+        func tap(_ time: Double, clicks: Int = 1) {
+            canvas.mouseDown(with: at(.leftMouseDown, 30, 30, clicks: clicks, time: time))
+            canvas.mouseUp(with: at(.leftMouseUp, 31, 31, clicks: clicks, time: time))
+        }
+        tap(1)
+        precondition(menus == 0 && moves == 0, "A click must preserve recognition")
+        tap(1.05, clicks: 2)
+        precondition(menus == 1 && moves == 0 && move == nil)
+        tap(3); tap(3.05)
+        precondition(menus == 2 && moves == 0, "Stylus taps can both have clickCount 1")
+        tap(5); tap(9)
+        precondition(menus == 2 && moves == 0)
+        canvas.mouseDown(with: at(.leftMouseDown, 30, 30))
+        canvas.mouseDragged(with: at(.leftMouseDragged, 50, 40))
+        canvas.mouseUp(with: at(.leftMouseUp, 50, 40, clicks: 2))
+        precondition(menus == 2 && moves == 1, "A drag takes precedence over a double click")
+        precondition(move == CGPoint(x: 20, y: 10) && completed == 3, "Dragging selected ink must not create a stroke")
+        var deletedSelection = 0
+        panel.onEraseSelection = { deletedSelection += 1; return true }
+        preferences.eraserOneShot = false
+        button("Eraser").performClick(nil)
+        precondition(deletedSelection == 1 && panel.activePointerMode == .eraser, "eraser must delete selection and remain active")
+        button("Select strokes").performClick(nil)
+        preferences.eraserOneShot = true
+        button("Eraser").performClick(nil)
+        precondition(deletedSelection == 2 && panel.activePointerMode == .pen, "one-shot eraser must return to the pen")
+        panel.onEraseSelection = nil
+        button("Pen").performClick(nil)
+        precondition(panel.activePointerMode == .pen)
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(completed == 4, "pen must leave selection mode")
+        preferences.eraserOneShot = false
         panel.resetSheet()
         panel.scheduleAutomaticAdvance(afterStrokeAt: visibleWidth * 0.82)
         button("Continue →").performClick(nil)
@@ -236,6 +344,17 @@ import AppKit
         guideMenu.selectItem(withTitle: "Large")
         precondition(guideMenu.sendAction(guideMenu.action, to: guideMenu.target))
         precondition(preferences.guideSize == 48 && paperChanges == 2)
+        guard let suggestionMenu = descendants(content).compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles.contains("Extra large") }) else {
+            fatalError("No suggestion size menu")
+        }
+        let sheet = content.subviews.compactMap { $0 as? NSScrollView }.first!
+        let standardHeight = sheet.frame.height
+        suggestionMenu.selectItem(withTitle: "Extra large")
+        precondition(suggestionMenu.sendAction(suggestionMenu.action, to: suggestionMenu.target))
+        precondition(preferences.suggestionSize == 2 && sheet.frame.height < standardHeight)
+        precondition(InputPreferences(defaults: defaults).suggestionSize == 2)
+        suggestionMenu.selectItem(withTitle: "Standard")
+        precondition(suggestionMenu.sendAction(suggestionMenu.action, to: suggestionMenu.target))
         guard let returnMenu = descendants(content).compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles.contains("Redraw as handwriting") }) else {
             fatalError("No formula return menu")
         }

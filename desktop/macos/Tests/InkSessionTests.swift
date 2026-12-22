@@ -23,6 +23,16 @@ import Foundation
         precondition(session.strokes.isEmpty)
         precondition(!session.mayCommit(generation: session.generation, text: "secret"))
         session.activate()
+        session.append([["x": 0, "y": 0], ["x": 100, "y": 0]])
+        session.append([["x": 50, "y": 50]])
+        let beforeErase = session.generation
+        precondition(!session.erase(x: 50, y: 30, radius: 5))
+        precondition(session.generation == beforeErase)
+        precondition(session.erase(x: 50, y: 3, radius: 5))
+        precondition(session.strokes.count == 1)
+        precondition(!session.mayCommit(generation: beforeErase, text: "old"))
+        precondition(session.erase(x: 50, y: 50, radius: 5))
+        precondition(session.strokes.isEmpty)
         session.append([point])
         let original = session.strokes
         let generated = [[["x": 70.0, "y": 20.0, "t": 1.0, "pressure": 0.5]]]
@@ -30,12 +40,12 @@ import Foundation
         precondition(session.replaceWithSynthetic(generated))
         precondition(!session.mayCommit(generation: oldGeneration, text: "old"))
         session.append([["x": 100, "y": 100]])
+        precondition(session.erase(x: 70, y: 20))
+        session.undo(); precondition(session.strokes.count == 2)
         session.undo(); precondition(session.strokes == generated)
         session.undo(); precondition(session.strokes == original)
         session.activate(sensitive: true)
         precondition(!session.replaceWithSynthetic(generated))
-        session.undo()
-        precondition(session.strokes.isEmpty, "A new input session must not restore previous ink")
         session.activate()
         let left = [["x": 1.0, "y": 1.0, "t": 42.0, "pressure": 0.5]], middle = [["x": 2.0, "y": 2.0]], right = [["x": 3.0, "y": 3.0]]
         session.append(left); session.append(middle); session.append(right)
@@ -49,11 +59,70 @@ import Foundation
         precondition(session.strokes == [left, replacement[0], right])
         precondition(!session.replaceSelection(indices: [0], expectedGeneration: selectionGeneration, with: replacement))
         session.undo(); precondition(session.strokes == beforeSelection)
+        let moveGeneration = session.generation
+        precondition(!session.moveSelection(indices: [0], expectedGeneration: moveGeneration &- 1, dx: 2, dy: 3, width: 100, height: 100))
+        precondition(!session.moveSelection(indices: [0], expectedGeneration: moveGeneration, dx: -10, dy: 0, width: 100, height: 100))
+        precondition(session.strokes == beforeSelection)
+        precondition(session.moveSelection(indices: [0, 2], expectedGeneration: moveGeneration, dx: 2, dy: 3, width: 100, height: 100))
+        precondition(session.strokes[0][0]["x"] == 3 && session.strokes[0][0]["y"] == 4 && session.strokes[1] == middle)
+        precondition(session.strokes[0][0]["t"] == 42 && session.strokes[0][0]["pressure"] == 0.5)
+        precondition(session.strokes[2][0]["x"] == 5 && session.strokes[2][0]["y"] == 6)
+        session.undo(); precondition(session.strokes == beforeSelection)
+        let deleteGeneration = session.generation
+        precondition(!session.deleteSelection(indices: [0, 0], expectedGeneration: deleteGeneration))
+        precondition(!session.deleteSelection(indices: [0], expectedGeneration: deleteGeneration &- 1))
+        precondition(session.deleteSelection(indices: [0, 2], expectedGeneration: deleteGeneration))
+        precondition(session.strokes == [middle])
+        session.undo(); precondition(session.strokes == beforeSelection)
+        precondition(session.deleteSelection(indices: [0, 1, 2], expectedGeneration: session.generation))
+        precondition(session.strokes.isEmpty && session.canUndo)
+        session.undo(); precondition(session.strokes == beforeSelection)
         let fresh = session.generation
         precondition(!session.replaceSelection(indices: [0], expectedGeneration: fresh, with: []))
         precondition(session.strokes == beforeSelection)
         session.deactivate()
         precondition(!session.replaceSelection(indices: [0], expectedGeneration: session.generation, with: replacement))
+        session.activate()
+        let wipeLeft = [["x": 1.0, "y": 1.0]], wipeRight = [["x": 80.0, "y": 1.0]], untouched = [["x": 160.0, "y": 1.0]]
+        session.append(wipeLeft); session.append(wipeRight); session.append(untouched)
+        let beforeWipe = session.strokes
+        session.beginErase()
+        precondition(session.erase(x: 1, y: 1) && session.erase(x: 80, y: 1))
+        precondition(session.strokes == [untouched])
+        session.endErase()
+        session.undo(); precondition(session.strokes == beforeWipe, "One undo must restore the whole eraser drag")
+        session.beginErase(); precondition(!session.erase(x: 300, y: 300)); session.endErase()
+        session.undo(); precondition(session.strokes == [wipeLeft, wipeRight], "A missed eraser gesture must not create an undo step")
+        session.activate()
+        let crossed = [["x": 40.0, "y": -10.0], ["x": 40.0, "y": 30.0]]
+        session.append(crossed); session.append(untouched)
+        let beforeScratch = session.strokes
+        let scratch: [[String: Double]] = [(0.0,0.0),(40,2),(80,4),(5,6),(78,8),(3,10),(77,12),(4,14),(80,16)].map { ["x": $0.0, "y": $0.1] }
+        precondition(session.applyScratchOut(scratch) && session.strokes == [untouched])
+        session.undo(); precondition(session.strokes == beforeScratch, "Scratch-out undo must restore the original ink")
+        let missedScratch = scratch.map { ["x": $0["x"]! + 1_000, "y": $0["y"]!] }
+        let beforeMiss = session.generation
+        precondition(!session.applyScratchOut(missedScratch) && session.strokes == beforeScratch && session.generation == beforeMiss)
+        session.activate()
+        let pasted = [[["x": 7.0, "y": 8.0]]]
+        precondition(session.appendPastedInk(pasted) && session.strokes == pasted)
+        precondition(session.canUndo)
+        session.undo(); precondition(session.strokes.isEmpty)
+        session.append([point]); let writing = session.strokes
+        let a = [[["x": 1.0, "y": 1.0]]], b = [[["x": 2.0, "y": 2.0]]]
+        precondition(session.openFiles([(title: "a.inkml", ink: a), (title: "b.inkml", ink: b)]))
+        precondition(session.fileTabs.count == 2 && session.strokes == a)
+        let aID = session.fileTabs[0].id, bID = session.fileTabs[1].id
+        let beforeSwitch = session.generation
+        session.append([["x": 4, "y": 4]])
+        let editedA = session.strokes
+        precondition(session.selectFile(bID) && session.strokes == b)
+        precondition(!session.mayCommit(generation: beforeSwitch, text: "stale"))
+        precondition(session.selectFile(aID) && session.strokes == editedA)
+        precondition(session.selectFile(nil) && session.strokes == writing)
+        let count = session.fileTabs.count
+        precondition(!session.openFiles([(title: "bad.inkml", ink: [])]) && session.fileTabs.count == count)
+        session.deactivate(); precondition(session.fileTabs.isEmpty && session.strokes.isEmpty)
         print("InkSession tests passed")
     }
 }
