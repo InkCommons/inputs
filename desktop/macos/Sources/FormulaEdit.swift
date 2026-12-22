@@ -2,6 +2,19 @@ import Foundation
 
 /// A long press targets one reading of a particular page or stroke selection.
 struct FormulaEdit {
+    enum Wrap: String, CaseIterable {
+        case root = "Square root", fraction = "Fraction", power = "Power", index = "Subscript"
+
+        func apply(_ value: String) -> String {
+            switch self {
+            case .root: return "\\sqrt{\(value)}"
+            case .fraction: return "\\frac{\(value)}{1}"
+            case .power: return "{\(value)}^{2}"
+            case .index: return "{\(value)}_{1}"
+            }
+        }
+    }
+
     let candidate: String
     let generation: UInt64
     let indices: [Int]

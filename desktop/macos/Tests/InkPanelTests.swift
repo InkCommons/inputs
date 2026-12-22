@@ -50,6 +50,11 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         let gestureMenu = panel.makeGestureMenu()
         guard let scratchSetting = gestureMenu.item(withTitle: "Scratch out ink"),
               let lassoSetting = gestureMenu.item(withTitle: "Circle ink to select") else { fatalError("No gesture settings") }
+        guard let spacing = gestureMenu.item(withTitle: "Spacing gestures") else { fatalError("Missing spacing option") }
+        precondition(spacing.state == .off)
+        _ = panel.perform(spacing.action!, with: spacing)
+        precondition(InputPreferences(defaults: defaults).spacingGesture)
+        _ = panel.perform(spacing.action!, with: spacing)
         precondition(scratchSetting.state == .on && lassoSetting.state == .on)
         _ = panel.perform(scratchSetting.action!, with: scratchSetting)
         _ = panel.perform(lassoSetting.action!, with: lassoSetting)
@@ -140,7 +145,16 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         var spaces = 0
         panel.onSpace = { spaces += 1 }
         let space = button("Space")
-        precondition(button("Clear ink").frame.maxX < button("Undo stroke").frame.minX)
+        guard let undoInk = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.toolTip == "Undo stroke" }),
+              let redoInk = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.toolTip == "Redo stroke" }) else { fatalError("History buttons missing") }
+        precondition(button("Clear ink").frame.maxX < undoInk.frame.minX)
+        precondition(undoInk.frame.maxX < redoInk.frame.minX && redoInk.frame.maxX < space.frame.minX)
+        var redone = false
+        panel.onRedo = { redone = true }
+        panel.canRedo = { true }
+        panel.update(strokes: [])
+        redoInk.performClick(nil)
+        precondition(redone)
         precondition(space.frame.midY < scrollYBoundary(in: content))
         precondition(abs(space.frame.midX - content.bounds.midX) < 0.5 && space.frame.width >= 160)
         space.performClick(nil)

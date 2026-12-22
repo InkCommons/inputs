@@ -406,6 +406,9 @@ final class InkPanel: NSPanel {
     var onEraseBegin: (() -> Void)?
     var onEraseEnd: (() -> Void)?
     var onUndo: (() -> Void)?
+    var onRedo: (() -> Void)?
+    var canRedo: (() -> Bool)?
+    private weak var redoButton: NSButton?
     var onClear: (() -> Void)?
     var onRecognize: (() -> Void)?
     var onSelect: ((String) -> Void)?
@@ -519,7 +522,11 @@ final class InkPanel: NSPanel {
         contentView?.addSubview(paste)
         _ = button("⚙", #selector(settingsPressed), NSRect(x: 633, y: 307, width: 55, height: 30), [.minXMargin, .minYMargin])
         _ = button("Clear ink", #selector(clearPressed), NSRect(x: 12, y: 14, width: 100, height: 32), [], symbol: "trash")
-        _ = button("Undo stroke", #selector(undoPressed), NSRect(x: 116, y: 14, width: 132, height: 32), [], symbol: "arrow.uturn.backward")
+        let undo = button("", #selector(undoPressed), NSRect(x: 116, y: 14, width: 64, height: 32), [], symbol: "arrow.uturn.backward")
+        undo.setAccessibilityLabel("Undo stroke"); undo.toolTip = "Undo stroke"
+        let redo = button("", #selector(redoPressed), NSRect(x: 184, y: 14, width: 64, height: 32), [], symbol: "arrow.uturn.forward")
+        redo.setAccessibilityLabel("Redo stroke"); redo.toolTip = "Redo stroke"
+        redo.isEnabled = false; redoButton = redo
         _ = button("Space", #selector(spacePressed), NSRect(x: 260, y: 14, width: 180, height: 32), [.minXMargin, .maxXMargin], symbol: "space")
         let select = button("Select", #selector(selectPressed), NSRect(x: 365, y: 307, width: 72, height: 30), [.minYMargin], symbol: "rectangle.dashed")
         selectButton = select as? NonActivatingButton; select.setAccessibilityLabel("Select strokes"); select.toolTip = "Select strokes to correct"
@@ -665,7 +672,10 @@ final class InkPanel: NSPanel {
         rebuildPaperMenu()
     }
 
-    func update(strokes: [[[String: Double]]]) { canvas.drawn = strokes }
+    func update(strokes: [[[String: Double]]]) {
+        canvas.drawn = strokes
+        redoButton?.isEnabled = canRedo?() ?? false
+    }
     func suppressNextAutomaticAdvance() { suppressAdvanceOnce = true }
     func showGestureSelection(_ rect: CGRect, indices: [Int]) { canvas.selectionRect = rect; canvas.selectedStrokeIndices = Set(indices) }
     func moveSelectionOutline(dx: CGFloat, dy: CGFloat) { canvas.selectionRect = canvas.selectionRect?.offsetBy(dx: dx, dy: dy) }
@@ -818,6 +828,7 @@ final class InkPanel: NSPanel {
     }
     @objc private func backPressed() { moveSheet(-1) }
     @objc private func continuePressed() { moveSheet(1) }
+    @objc private func redoPressed() { cancelAutomaticAdvance(); onRedo?() }
     @objc private func undoPressed() { cancelAutomaticAdvance(); onUndo?() }
     @objc private func penPressed() { cancelAutomaticAdvance(); clearSelection(); setEraser(false) }
     @objc private func selectPressed() {
@@ -869,10 +880,14 @@ final class InkPanel: NSPanel {
     @objc private func eraserOneShotPressed() { preferences.eraserOneShot = eraserOneShotCheck.state == .on }
     func makeGestureMenu() -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
-        for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture), ("Circle ink to select", "lasso", preferences.lassoGesture)] {
+        for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture), ("Circle ink to select", "lasso", preferences.lassoGesture),
+                                      ("Spacing gestures", "spacing", preferences.spacingGesture)] {
             let item = NSMenuItem(title: title, action: #selector(gestureSettingPressed(_:)), keyEquivalent: "")
             item.target = self; item.representedObject = key; item.state = enabled ? .on : .off; menu.addItem(item)
         }
+        menu.addItem(.separator())
+        let note = menu.addItem(withTitle: "In a gap: ↓ add space, ∧ insert, ⊓ close", action: nil, keyEquivalent: "")
+        note.isEnabled = false
         return menu
     }
     @objc private func gesturesPressed(_ sender: NSButton) {
@@ -881,6 +896,7 @@ final class InkPanel: NSPanel {
     @objc private func gestureSettingPressed(_ sender: NSMenuItem) {
         switch sender.representedObject as? String {
         case "scratch": preferences.scratchOutGesture.toggle()
+        case "spacing": preferences.spacingGesture.toggle()
         case "lasso": preferences.lassoGesture.toggle()
         default: break
         }

@@ -7,22 +7,25 @@ struct InkSession {
     private struct Page {
         var strokes: [[[String: Double]]]
         var history: [[[[String: Double]]]]
+        var future: [[[[String: Double]]]] = []
     }
     private(set) var generation: UInt64 = 0
     private(set) var active = false
     private(set) var sensitive = false
     private(set) var strokes: [[[String: Double]]] = []
     private var syntheticHistory: [[[[String: Double]]]] = []
+    private var future: [[[[String: Double]]]] = []
     private var eraserSnapshot: [[[String: Double]]]?
     private var writingPage = Page(strokes: [], history: [])
     private var filePages: [UUID: Page] = [:]
     private(set) var fileTabs: [FileTab] = []
     private(set) var selectedFile: UUID?
+    var canRedo: Bool { active && !sensitive && eraserSnapshot == nil && !future.isEmpty }
     var canUndo: Bool { !strokes.isEmpty || !syntheticHistory.isEmpty }
 
     private mutating func rememberSyntheticUndo(_ snapshot: [[[String: Double]]]) {
-        // Keep the original page and bound later snapshots while editing.
-        if syntheticHistory.count >= 128 { syntheticHistory.remove(at: 1) }
+        future.removeAll()
+        if syntheticHistory.count >= 128 { syntheticHistory.removeFirst() }
         syntheticHistory.append(snapshot)
     }
 
@@ -32,6 +35,7 @@ struct InkSession {
         self.sensitive = sensitive
         strokes.removeAll()
         syntheticHistory.removeAll()
+        future.removeAll()
         eraserSnapshot = nil
         writingPage = Page(strokes: [], history: []); filePages.removeAll(); fileTabs.removeAll(); selectedFile = nil
     }
@@ -42,6 +46,7 @@ struct InkSession {
         sensitive = false
         strokes.removeAll()
         syntheticHistory.removeAll()
+        future.removeAll()
         eraserSnapshot = nil
         writingPage = Page(strokes: [], history: []); filePages.removeAll(); fileTabs.removeAll(); selectedFile = nil
     }
@@ -49,6 +54,7 @@ struct InkSession {
     mutating func append(_ stroke: [[String: Double]]) {
         guard active && !sensitive && !stroke.isEmpty else { return }
         if !syntheticHistory.isEmpty { rememberSyntheticUndo(strokes) }
+        else { future.removeAll() }
         strokes.append(stroke)
         generation &+= 1
     }
@@ -59,13 +65,29 @@ struct InkSession {
     }
 
     mutating func undo() {
-        guard eraserSnapshot == nil else { return }
+        guard active && !sensitive, eraserSnapshot == nil, canUndo else { return }
+        if future.count >= 128 { future.removeFirst() }
+        future.append(strokes)
         if let prior = syntheticHistory.popLast() {
             strokes = prior; generation &+= 1; return
         }
         guard !strokes.isEmpty else { return }
         strokes.removeLast()
         generation &+= 1
+    }
+
+    mutating func redo() {
+        guard canRedo, let next = future.popLast() else { return }
+        syntheticHistory.append(strokes)
+        strokes = next
+        generation &+= 1
+    }
+
+    mutating func applySpacing(_ gesture: [[String: Double]], width: Double, height: Double) -> Bool {
+        guard active && !sensitive, eraserSnapshot == nil,
+              let edit = InkEditingGestures.spacing(gesture, ink: strokes) else { return false }
+        return moveSelection(indices: edit.indices, expectedGeneration: generation,
+                             dx: edit.dx, dy: 0, width: width - 2, height: height)
     }
 
     /// One drag is one undoable edit, even when it crosses several strokes.
@@ -141,6 +163,7 @@ struct InkSession {
     mutating func clear() {
         strokes.removeAll()
         syntheticHistory.removeAll()
+        future.removeAll()
         eraserSnapshot = nil
         generation &+= 1
     }
@@ -231,7 +254,7 @@ struct InkSession {
             filePages[id] = Page(strokes: file.ink, history: [])
         }
         guard let id = first, let page = filePages[id] else { return false }
-        selectedFile = id; strokes = page.strokes; syntheticHistory = page.history; generation &+= 1
+        selectedFile = id; strokes = page.strokes; syntheticHistory = page.history; future = page.future; generation &+= 1
         return true
     }
     @discardableResult
@@ -239,11 +262,11 @@ struct InkSession {
         guard active && !sensitive, eraserSnapshot == nil, id != selectedFile, id == nil || filePages[id!] != nil else { return false }
         saveCurrentPage()
         let page = id.flatMap { filePages[$0] } ?? writingPage
-        selectedFile = id; strokes = page.strokes; syntheticHistory = page.history; generation &+= 1
+        selectedFile = id; strokes = page.strokes; syntheticHistory = page.history; future = page.future; generation &+= 1
         return true
     }
     private mutating func saveCurrentPage() {
-        let page = Page(strokes: strokes, history: syntheticHistory)
+        let page = Page(strokes: strokes, history: syntheticHistory, future: future)
         if let id = selectedFile { filePages[id] = page } else { writingPage = page }
     }
 
