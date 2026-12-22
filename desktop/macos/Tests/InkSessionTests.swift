@@ -159,6 +159,22 @@ import CoreGraphics
         let rightStroke = [["x": 200.0, "y": 50.0, "pressure": 0.6, "t": 28.0]]
         session.append(leftStroke)
         session.append(rightStroke)
+        let allSpacing = Set(InkEditingGestures.Spacing.allCases)
+        // Write |x| and ‖x‖ between existing marks where a downward stroke
+        // would otherwise move the right-hand side.
+        for bars in [[110.0, 170.0], [100.0, 110.0, 170.0, 180.0]] {
+            var expression = session
+            expression.append([["x": 130, "y": 65], ["x": 150, "y": 95]])
+            expression.append([["x": 130, "y": 95], ["x": 150, "y": 65]])
+            for x in bars {
+                let bar = [["x": x, "y": 45.0], ["x": x, "y": 110.0]]
+                let before = expression.strokes
+                precondition(expression.applyGesture(bar, spacingArea: CGSize(width: 400, height: 150),
+                                                     spacing: [.insert, .bridge], scratch: true, lasso: true) == nil)
+                expression.append(bar)
+                precondition(expression.strokes == before + [bar])
+            }
+        }
         let spacingCases: [([(Double, Double)], Double)] = [
             ([(140, 45), (140, 110)], 24),
             ([(125, 92), (140, 65), (155, 92)], 40),
@@ -169,7 +185,11 @@ import CoreGraphics
         ]
         for (samples, dx) in spacingCases {
             let path = samples.map { ["x": $0.0, "y": $0.1] }
-            precondition(session.applyGesture(path, spacingArea: CGSize(width: 400, height: 150), scratch: false, lasso: false) != nil)
+            let kind: InkEditingGestures.Spacing = dx == 24 ? .space : dx < 0 ? .bridge : .insert
+            let area = CGSize(width: 400, height: 150)
+            precondition(session.applyGesture(path, spacingArea: area, spacing: allSpacing.subtracting([kind]),
+                                              scratch: true, lasso: true) == nil)
+            precondition(session.applyGesture(path, spacingArea: area, spacing: [kind], scratch: false, lasso: false) != nil)
             var moved = rightStroke
             moved[0]["x"] = 200 + dx
             precondition(session.strokes == [leftStroke, moved])
@@ -181,13 +201,13 @@ import CoreGraphics
         }
         for shape: [(Double,Double)] in [[(131,66),(140,80),(149,66)], [(122,80),(155,60),(158,80)]] {
             let path = shape.map { ["x": $0.0, "y": $0.1] }
-            precondition(session.applyGesture(path, spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
+            precondition(session.applyGesture(path, spacingArea: CGSize(width: 300, height: 150), spacing: allSpacing, scratch: false, lasso: false) == nil)
         }
         let down = [["x": 140.0, "y": 45.0], ["x": 140.0, "y": 110.0]]
-        precondition(session.applyGesture(down, spacingArea: CGSize(width: 210, height: 150), scratch: false, lasso: false) == nil)
-        precondition(session.applyGesture(down.reversed(), spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
+        precondition(session.applyGesture(down, spacingArea: CGSize(width: 210, height: 150), spacing: allSpacing, scratch: false, lasso: false) == nil)
+        precondition(session.applyGesture(down.reversed(), spacingArea: CGSize(width: 300, height: 150), spacing: allSpacing, scratch: false, lasso: false) == nil)
         session.append([["x": 130, "y": 50], ["x": 150, "y": 50]])
-        precondition(session.applyGesture(down, spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
+        precondition(session.applyGesture(down, spacingArea: CGSize(width: 300, height: 150), spacing: allSpacing, scratch: false, lasso: false) == nil)
         session.undo()
         session.clear()
         precondition(!session.canUndo && !session.canRedo)

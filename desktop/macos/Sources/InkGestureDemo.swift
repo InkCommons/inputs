@@ -99,7 +99,8 @@ struct InkGestureDemo {
         var page = InkSession()
         page.activate()
         for stroke in ink { page.append(stroke) }
-        let action = page.applyGesture(path, spacingArea: CGSize(width: 260, height: 100), scratch: true, lasso: true)
+        let action = page.applyGesture(path, spacingArea: CGSize(width: 260, height: 100),
+                                       spacing: Set(InkEditingGestures.Spacing.allCases), scratch: true, lasso: true)
         switch (example, action) {
         case (.insert, .shift(let indices, let dx)) where indices == [2, 3, 4] && dx >= 40,
              (.space, .shift(let indices, let dx)) where indices == [2, 3, 4] && dx == 24,

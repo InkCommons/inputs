@@ -3,9 +3,12 @@ import Foundation
 /// Conservative local gesture detection. A shape is only a possible gesture;
 /// the caller must also verify that it actually touches existing ink.
 enum InkEditingGestures {
+    enum Spacing: String, CaseIterable { case insert, bridge, space }
+
     /// Optional single-line editing in paper points. Reject ambiguous cuts
     /// through a stroke, gaps off the line and fragments of larger ink.
-    static func spacing(_ stroke: [[String: Double]], ink: [[[String: Double]]]) -> (indices: [Int], dx: Double)? {
+    static func spacing(_ stroke: [[String: Double]], ink: [[[String: Double]]],
+                        enabled: Set<Spacing>) -> (indices: [Int], dx: Double)? {
         guard (2...4096).contains(stroke.count), (2...512).contains(ink.count),
               ink.reduce(0, { $0 + $1.count }) <= 20_000 else { return nil }
         func coordinates(_ points: [[String: Double]]) -> [(x: Double, y: Double)]? {
@@ -26,6 +29,7 @@ enum InkEditingGestures {
         let bridge: Bool
         let amount: Double
         if h >= 16, w <= h * 0.22, last.y - first.y >= h * 0.9, length <= h * 1.3 {
+            guard enabled.contains(.space) else { return nil }
             bridge = false
             amount = 24
         } else {
@@ -37,6 +41,7 @@ enum InkEditingGestures {
             let apex = (start.x + end.x) / 2
             bridge = h >= 16 && span >= 0.45 * w && w >= 1.5 * h
             guard bridge || (span <= 0.44 * w && abs(apex - mid) <= 0.28 * w && w <= 2.6 * h) else { return nil }
+            guard enabled.contains(bridge ? .bridge : .insert) else { return nil }
             amount = max(40, w)
         }
         var left = -Double.infinity, right = Double.infinity

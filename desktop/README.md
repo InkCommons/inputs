@@ -54,7 +54,11 @@ Enable individual gestures under **Settings → Gestures…** to use them on the
 
 - **Scratch out ink** — cross the target three times in a narrow band without lifting the pen. For a wider zigzag, use five or more passes. Horizontal, vertical and diagonal sweeps work. The scratch removes whole strokes it touches. A miss remains ink. **Undo stroke** restores the erased strokes together.
 - **Circle ink to select** — draw a generous closed loop around whole strokes. Drag inside the frame to move them, double-tap inside for actions or tap the eraser to delete them. Touch outside the frame to deselect. **Undo stroke** immediately after circling recovers the loop as handwriting.
-- **Spacing gestures** (off by default) — write inside an empty gap on one line. A straight downward stroke adds 24 points. A small caret (∧) drawn in either direction without lifting opens at least 40 points for an insertion. Keep its peak in the gap. Its feet can extend slightly past the edges. A broad flat-topped bridge across most of the gap pulls the right side back to an eight-point gap. A cut through existing ink or a move beyond the paper stays ordinary ink. Turn this option off to write similar symbols.
+- **Make room** — draw a small caret (∧) in either direction without lifting to open at least 40 points. Keep its peak in the gap. Its feet can extend slightly past the edges.
+- **Close gap** — draw a broad flat-topped bridge across most of the gap to pull the right side back to an eight-point gap.
+- **Add space** — draw a straight downward stroke to add 24 points. Leave this off to write absolute values and norms.
+
+These three spacing gestures are independent and off by default. If you previously enabled **Spacing gestures**, only **Make room** and **Close gap** carry over. A cut through existing ink or a move beyond the paper stays ordinary ink.
 
 The two curved arrows undo and redo entire edits on the current tab. The last 128 undone edits are available to redo. Drawing or making another edit starts a new branch. **Clear ink** clears both histories. Switching tabs keeps separate histories until the input session ends. When the application forwards them, Control-Z or Command-Z undo, and adding Shift redoes. Use the arrows if the application handles shortcuts itself.
 

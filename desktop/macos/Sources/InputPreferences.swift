@@ -13,7 +13,16 @@ final class InputPreferences {
     var renderMath: Bool { get { bool("renderMath", default: true) } set { defaults.set(newValue, forKey: "renderMath") } }
     var eraserOneShot: Bool { get { bool("eraserOneShot", default: false) } set { defaults.set(newValue, forKey: "eraserOneShot") } }
     var scratchOutGesture: Bool { get { bool("scratchOutGesture", default: true) } set { defaults.set(newValue, forKey: "scratchOutGesture") } }
-    var spacingGesture: Bool { get { bool("spacingGesture", default: false) } set { defaults.set(newValue, forKey: "spacingGesture") } }
+    var spacingGestures: Set<InkEditingGestures.Spacing> {
+        // Preserve the old caret and bridge setting. A vertical bar needs explicit opt-in.
+        let legacy = bool("spacingGesture", default: false)
+        return Set(InkEditingGestures.Spacing.allCases.filter { gesture in
+            bool("spacingGesture." + gesture.rawValue, default: gesture != .space && legacy)
+        })
+    }
+    func toggleSpacingGesture(_ gesture: InkEditingGestures.Spacing) {
+        defaults.set(!spacingGestures.contains(gesture), forKey: "spacingGesture." + gesture.rawValue)
+    }
     var lassoGesture: Bool { get { bool("lassoGesture", default: true) } set { defaults.set(newValue, forKey: "lassoGesture") } }
     var suggestionSize: Int {
         get { let n = defaults.integer(forKey: "suggestionSize"); return [0, 1, 2].contains(n) ? n : 0 }

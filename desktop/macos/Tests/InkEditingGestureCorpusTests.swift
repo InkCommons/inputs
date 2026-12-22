@@ -11,7 +11,7 @@ import Foundation
             var session = InkSession(); session.activate()
             for stroke in placed {
                 let action = session.applyGesture(stroke, spacingArea: CGSize(width: 676, height: 220),
-                                                  scratch: true, lasso: true)
+                                                  spacing: Set(InkEditingGestures.Spacing.allCases), scratch: true, lasso: true)
                 precondition(action == nil, "Ordinary ink triggered \(String(describing: action)) in \(sample.id) at stroke \(checked)")
                 session.append(stroke); checked += 1
             }
