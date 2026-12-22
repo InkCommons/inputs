@@ -7,8 +7,23 @@ p { line-height: 1.4; }
 button { font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; cursor: pointer; }
 button:disabled { opacity: .55; cursor: default; }
 button.primary { background: #f5eee4; color: #181818; font-weight: 700; }
+button[aria-pressed="true"] { background: #f5eee4; color: #181818; font-weight: 700; }
+#eraser-menu:not([hidden]) { position: fixed; z-index: 20; display: flex; gap: .3rem; padding: .4rem; border: 1px solid #838383; border-radius: .45rem; background: #202326; }
 .navigation, .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .7rem 0; }
 .nav-spacer { flex: 1 1 auto; }
+#input-mode { min-width: 0; flex: 1 1 8rem; max-width: 13rem; min-height: 2.8rem; padding: 0 .45rem; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; }
+#alternatives math { font-size: 1.5em; vertical-align: middle; }
+#alternatives[data-size="large"] > * { font-size: 1.35rem; }
+#alternatives[data-size="extra-large"] > * { font-size: 1.8rem; }
+@media (max-width: 500px) {
+  body:not(.ime) main { padding: .75rem; }
+  body:not(.ime) .actions { display: grid; grid-template-columns: repeat(2, 1fr) repeat(2, 2.85rem); }
+  body:not(.ime) .actions > button { padding: .45rem .25rem; }
+  body:not(.ime) #read { grid-column: 1 / -1; }
+  .navigation .nav-spacer { display: none; }
+  #input-mode { flex: 1 0 100%; max-width: none; order: 1; }
+  #settings-open { margin-left: auto; }
+}
 .system-action { display: inline-flex; align-items: center; justify-content: center; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
 body:not(.ime) .system-action { display: none; }
 .auto { display: flex; align-items: center; gap: .3rem; font-size: .9rem; font-weight: 400; }
@@ -20,8 +35,13 @@ body:not(.ime) .system-action { display: none; }
 #settings p { margin: .4rem 0; }
 #switch-keyboard { display: inline-flex; align-items: center; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
 body:not(.ime) #switch-keyboard { display: none; }
-#alternatives { display: flex; gap: .3rem; overflow-x: auto; margin: .25rem 0; }
+.candidate-bar { display: flex; min-width: 0; align-items: center; gap: .3rem; }
+#alternatives { display: flex; flex: 1; min-width: 0; gap: .3rem; overflow-x: auto; margin: .25rem 0; user-select: none; }
+#alternatives::-webkit-scrollbar { display: block; height: 5px; }
+#alternatives::-webkit-scrollbar-thumb { background: #aaa; border-radius: 4px; }
+#alternatives::-webkit-scrollbar-track { background: #333; }
 #alternatives:empty { display: none; }
+#alternatives[inert] { opacity: .5; }
 #alternatives button, #alternatives a { white-space: nowrap; }
 #alternatives a { display: inline-flex; align-items: center; font: inherit; color: inherit; background: #303438; border: 1px solid #838383; border-radius: .45rem; padding: .7rem .85rem; min-height: 2.8rem; text-decoration: none; }
 #alternatives [aria-pressed="true"], #alternatives a.recommended { background: #f5eee4; color: #181818; border-color: #f5eee4; font-weight: 700; }
@@ -34,6 +54,8 @@ textarea { display: block; width: 100%; margin: .5rem 0; padding: .65rem; font: 
 body.ime main { padding: .25rem; }
 body.ime h1, body.ime main > p:not(#status), body.ime label[for="text"], body.ime #copy { display: none; }
 body.ime .navigation, body.ime .actions { flex-wrap: nowrap; gap: .25rem; margin: .25rem 0; }
+body.ime #input-mode { min-height: 2rem; flex: 1 1 7rem; font-size: .8rem; order: 0; }
+body.ime #alternatives:has(math), body.ime #alternatives:not([data-size="standard"]) { height: auto; min-height: 2rem; }
 /* Reserve suggestion space so adding/removing candidates never moves the ink. */
 body.ime #alternatives { height: 2rem; }
 body.ime #alternatives:empty { display: flex; visibility: hidden; }
@@ -53,4 +75,4 @@ body.ime-landscape main {
 body.ime-landscape .navigation { grid-area: navigation; }
 body.ime-landscape .sheet { grid-area: sheet; width: 100%; }
 body.ime-landscape .actions { grid-area: actions; }
-body.ime-landscape #alternatives { grid-area: alternatives; min-width: 0; }
+body.ime-landscape .candidate-bar { grid-area: alternatives; min-width: 0; }

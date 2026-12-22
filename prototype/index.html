@@ -14,6 +14,14 @@
     <div class="navigation" aria-label="Sheet navigation">
       <button id="back" type="button">← Back</button>
       <button id="forward" type="button">Continue →</button>
+      <select id="input-mode" aria-label="Recognition mode">
+        <option value="auto">Auto</option>
+        <option value="text">Text</option>
+        <option value="number">Number</option>
+        <option value="alphanumeric">Alphanumeric</option>
+        <option value="inline-math">Inline math</option>
+        <option value="formula">Formula (LaTeX)</option>
+      </select>
       <span class="nav-spacer" aria-hidden="true"></span>
       <a class="system-action" href="https://inputs.inkcommons.invalid/__backspace" aria-label="Delete previous character">⌫</a>
       <a class="system-action" href="https://inputs.inkcommons.invalid/__space" aria-label="Insert a space">Space</a>
@@ -24,20 +32,30 @@
       <label class="auto"><input id="auto" type="checkbox"> Advance sheet after writing near the edge</label>
       <label class="auto"><input id="preview-auto" type="checkbox" checked> Recognize after a pause</label>
       <label class="auto"><input id="space-after-word" type="checkbox" checked> Add a space after a single word</label>
+      <label class="auto"><input id="eraser-one-shot" type="checkbox"> Eraser turns off after one gesture</label>
+      <label class="auto"><input id="render-math" type="checkbox" checked> Render formulas in suggestions</label>
+      <label for="suggestion-size">Suggestion size</label>
+      <select id="suggestion-size">
+        <option value="standard">Standard</option>
+        <option value="large">Large</option>
+        <option value="extra-large">Extra large</option>
+      </select>
       <label for="preview-delay">Pause before recognition</label>
       <select id="preview-delay"><option value="800">0.8 seconds</option><option value="1200" selected>1.2 seconds</option><option value="2000">2 seconds</option><option value="3000">3 seconds</option></select>
-      <p>Text is inserted when you tap a suggestion.</p>
+      <p>Tap a suggestion to choose it. Formulas use LaTeX when copied.</p>
       <a id="switch-keyboard" href="https://inputs.inkcommons.invalid/__switch">Switch keyboard</a>
       <button id="settings-close" type="button">Done</button>
     </section>
-    <div id="alternatives" aria-label="Alternative readings"></div>
+    <div class="candidate-bar"><div id="alternatives" aria-label="Alternative readings; scroll for more" tabindex="0"></div></div>
     <div class="sheet" id="sheet" tabindex="0" aria-label="Scrollable writing sheet">
       <canvas id="ink" aria-label="Handwriting area"></canvas>
     </div>
-    <p class="hint">Continue moves the sheet without reading or erasing your ink. Go back to add a mark or make a correction.</p>
     <div class="actions">
       <button id="undo" type="button">Undo stroke</button>
       <button id="clear" type="button">Clear ink</button>
+      <button id="pen" type="button" aria-label="Pen" aria-pressed="true" title="Pen"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></svg></button>
+      <button id="eraser" type="button" aria-label="Eraser" aria-pressed="false" aria-haspopup="true" aria-expanded="false" title="Touch a stroke to remove it; hold to choose a mode"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="currentColor"><path d="M16.24 3.56a2 2 0 0 1 2.83 0l2.37 2.37a2 2 0 0 1 0 2.83L10.2 20H5.66L2.56 16.9a2 2 0 0 1 0-2.83zM13.5 9.12 5 17.62l1.49 1.48h2.88l6.19-6.19zM15.09 7.53l2.07 2.08 2.86-2.86-2.08-2.08zM11.5 21h10v1.5h-10z"/></svg></button>
+      <div id="eraser-menu" hidden role="group" aria-label="Eraser mode"><button id="eraser-once" type="button">One gesture</button><button id="eraser-persistent" type="button">Stay active</button></div>
       <button id="read" class="primary" type="button" disabled>Loading recognition…</button>
     </div>
     <p id="status" class="success" role="status" aria-live="polite">Loading the recognition engine and model…</p>

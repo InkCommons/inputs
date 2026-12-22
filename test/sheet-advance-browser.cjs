@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '../prototype');
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css' };
 const server = http.createServer((req, res) => {
   const name = req.url === '/' ? 'index.html' : req.url.slice(1);
-  if (!['index.html', 'main.js', 'style.css', 'sheet-navigation.mjs'].includes(name)) { res.writeHead(404).end(); return; }
+  if (!['index.html', 'main.js', 'style.css', 'sheet-navigation.mjs', 'eraser.mjs'].includes(name)) { res.writeHead(404).end(); return; }
   res.writeHead(200, { 'Content-Type': mime[path.extname(name)] }); fs.createReadStream(path.join(root, name)).pipe(res);
 });
 (async () => {
