@@ -39,6 +39,14 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.isDrawing = false
+            if self.preferences.spacingGesture, let size = self.panel?.paperSize,
+               self.session.applySpacing(stroke, width: Double(size.width), height: Double(size.height)) {
+                self.panel?.suppressNextAutomaticAdvance()
+                self.markCandidatesStale()
+                self.panel?.update(strokes: self.session.strokes)
+                self.panel?.showStatus("Spacing changed. Undo restores the previous position.")
+                self.scheduleRecognition(); return
+            }
             if self.preferences.scratchOutGesture && self.session.applyScratchOut(stroke) {
                 self.panel?.suppressNextAutomaticAdvance()
                 if self.session.strokes.isEmpty { self.invalidateCandidates() } else { self.markCandidatesStale() }
@@ -78,9 +86,9 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
             self?.scheduleRecognition()
         }
         panel.onEraseSelection = { [weak self] in self?.deleteSelectedInk() ?? false }
-        panel.onUndo = { [weak self] in
-            self?.undoStroke()
-        }
+        panel.canRedo = { [weak self] in self?.session.canRedo ?? false }
+        panel.onUndo = { [weak self] in self?.undoStroke() }
+        panel.onRedo = { [weak self] in self?.undoStroke(redo: true) }
         panel.onClear = { [weak self] in self?.clearInk() }
         panel.onRecognize = { [weak self] in self?.recognize() }
         panel.onSelect = { [weak self] text in self?.insert(text) }
@@ -174,13 +182,14 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         // Once its panel is key, WebKit receives physical keys directly.
         if mathEditor.isOpen { return false }
         guard let event, InkUndoShortcut.matches(event, active: session.active, sensitive: session.sensitive,
-                                                  drawing: isDrawing, hasInk: session.canUndo) else { return false }
-        undoStroke()
+                                                  drawing: isDrawing, hasInk: session.canUndo, canRedo: session.canRedo) else { return false }
+        undoStroke(redo: event.modifierFlags.contains(.shift))
         return true
     }
-    private func undoStroke() {
-        guard !isDrawing else { return }
-        if let loop = pendingLassoStroke {
+    private func undoStroke(redo: Bool = false) {
+        guard session.active, !session.sensitive, !isDrawing, !mathEditor.isOpen,
+              (redo ? session.canRedo : session.canUndo) else { return }
+        if !redo, let loop = pendingLassoStroke {
             pendingLassoStroke = nil; panel?.clearSelection(); cancelPaste(); pending?.cancel()
             session.append(loop); invalidateCandidates(); panel?.update(strokes: session.strokes)
             panel?.showStatus("Loop kept as ink."); scheduleRecognition(); return
@@ -188,7 +197,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel?.clearSelection()
         cancelPaste()
         panel?.cancelAutomaticAdvance()
-        session.undo()
+        if redo { session.redo() } else { session.undo() }
         if session.strokes.isEmpty { invalidateCandidates() } else { markCandidatesStale() }
         panel?.update(strokes: session.strokes)
         scheduleRecognition()
@@ -436,7 +445,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         recognize()
     }
     private enum SelectionAction {
-        case edit(String), redraw(String), recognize, rewrite, delete, deselect
+        case edit(String, FormulaEdit.Wrap?), redraw(String), recognize, rewrite, delete, deselect
     }
 
     private struct SelectionCommand {
@@ -459,7 +468,12 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
             heading.isEnabled = false
             if FormulaEdit(text, generation: session.generation, indices: selectedStrokes,
                            outputType: preferences.outputType, returnMode: preferences.mathEditorReturn) != nil {
-                add("Edit formula…", .edit(text))
+                add("Edit formula…", .edit(text, nil))
+                if !FormulaEdit.isMixed(text, outputType: preferences.outputType) {
+                    for wrap in FormulaEdit.Wrap.allCases {
+                        add(wrap.rawValue + "…", .edit(text, wrap))
+                    }
+                }
             }
             if !FormulaEdit.isMixed(text, outputType: preferences.outputType) {
                 add("Redraw as handwriting", .redraw(text))
@@ -480,7 +494,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
               session.generation == command.generation, selectedStrokeGeneration == command.generation,
               !selectedStrokes.isEmpty, selectedStrokes == command.indices else { return }
         switch command.action {
-        case .edit(let text): editCandidate(text)
+        case .edit(let text, let wrap): editCandidate(text, wrap: wrap)
         case .redraw(let text):
             guard candidateGeneration == command.generation, candidates.contains(text) else { return }
             replaceSelectedInk(with: text, generation: command.generation)
@@ -526,7 +540,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         scheduleRecognition()
         return true
     }
-    private func editCandidate(_ candidate: String) {
+    private func editCandidate(_ candidate: String, wrap: FormulaEdit.Wrap? = nil) {
         guard let generation = candidateGeneration, candidates.contains(candidate), !isDrawing,
               !IsSecureEventInputEnabled(), !mathEditor.isOpen else { return }
         guard let edit = FormulaEdit(candidate, generation: generation, indices: selectedStrokes,
@@ -543,7 +557,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
             cancelPaste()
         }
         let epoch = pasteEpoch
-        mathEditor.open(latex: edit.latex, mode: edit.mode) { [weak self] edited, mathml, strokes in
+        mathEditor.open(latex: wrap?.apply(edit.latex) ?? edit.latex, mode: edit.mode) { [weak self] edited, mathml, strokes in
             guard let edited else { return true }
             guard let self, self.candidateGeneration == generation,
                   self.candidates.contains(candidate), !self.isDrawing, !IsSecureEventInputEnabled(),

@@ -38,14 +38,17 @@ Touch outside a selection to deselect and return to the pen. This contact leaves
 
 Double-click or double-tap inside a selection to open its actions. **Edit formula…** and **Redraw as handwriting** use the first compatible reading shown at the top of the menu. Hold a different suggestion to edit that reading. **Rewrite by hand** clears just the selection and returns to the pen. Undo new strokes first, then undo the removal to recover the original. Dragging moves the selection without opening the menu.
 
+For a formula, the selection menu can also open a **Square root**, **Fraction**, **Power** or **Subscript** in the editor. The selected reading becomes the radicand, numerator or base. Edit the initial denominator (1), exponent (2) or index (1) before accepting. A reading containing surrounding prose does not offer these actions.
+
 **Editing gestures on macOS**
 
-Use the pen with **Gestures…** enabled. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop.
+Use the pen with **Gestures…** enabled. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop, or to try the spacing gestures.
 
 - **Scratch out ink** — cross the target three times in a narrow band without lifting the pen. For a wider zigzag, use five or more passes. Horizontal, vertical and diagonal sweeps work. The scratch removes whole strokes it touches. A miss remains ink. **Undo stroke** restores the erased strokes together.
 - **Circle ink to select** — draw a generous closed loop around whole strokes. Drag inside the frame to move them, double-tap inside for actions or tap the eraser to delete them. Touch outside the frame to deselect. **Undo stroke** immediately after circling recovers the loop as handwriting.
+- **Spacing gestures** (off by default) — write inside an empty gap on one line. A straight downward stroke adds 24 points. A small left-to-right caret (∧) opens at least 40 points for an insertion. A broad flat-topped bridge across most of the gap pulls the right side back to an eight-point gap. A cut through existing ink or a move beyond the paper stays ordinary ink. Turn this option off to write similar symbols.
 
-Gestures affect only the current sheet. A handwritten symbol can resemble a command. Switch either gesture off independently in **Gestures…** when writing similar shapes.
+The two curved arrows undo and redo entire edits on the current tab. The last 128 undone edits are available to redo. Drawing or making another edit starts a new branch. **Clear ink** clears both histories. Switching tabs keeps separate histories until the input session ends. When the application forwards them, Control-Z or Command-Z undo, and adding Shift redoes. Use the arrows if the application handles shortcuts itself.
 
 Dragging InkML files onto the sheet or choosing InkCommons Handwriting with **Open With** opens each file in its own tab beside the original writing sheet. Select a tab to switch pages. Files are read locally and are not overwritten. If no suitable input session is active, select a non-sensitive text field first. Imported pages remain available only for that input session. The importer supports a subset of InkML; unsupported files are rejected rather than silently converted.
 

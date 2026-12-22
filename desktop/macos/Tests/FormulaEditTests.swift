@@ -15,6 +15,10 @@ import Foundation
         }
 
         let held = edit("x+1")
+        precondition(FormulaEdit.Wrap.root.apply(held.latex) == "\\sqrt{x+1}")
+        precondition(FormulaEdit.Wrap.fraction.apply("x") == "\\frac{x}{1}")
+        precondition(FormulaEdit.Wrap.power.apply("x+1") == "{x+1}^{2}")
+        precondition(FormulaEdit.Wrap.index.apply("x") == "{x}_{1}")
         precondition(held.isCurrent(in: session, selection: selected, selectedGeneration: generation))
         precondition(held.latex == "x+1" && held.mode == "suggestions" && held.suggestion("x-1") == "x-1")
         precondition(!held.isCurrent(in: session, selection: [1], selectedGeneration: generation))

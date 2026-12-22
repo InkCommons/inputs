@@ -13,6 +13,7 @@ final class InputPreferences {
     var renderMath: Bool { get { bool("renderMath", default: true) } set { defaults.set(newValue, forKey: "renderMath") } }
     var eraserOneShot: Bool { get { bool("eraserOneShot", default: false) } set { defaults.set(newValue, forKey: "eraserOneShot") } }
     var scratchOutGesture: Bool { get { bool("scratchOutGesture", default: true) } set { defaults.set(newValue, forKey: "scratchOutGesture") } }
+    var spacingGesture: Bool { get { bool("spacingGesture", default: false) } set { defaults.set(newValue, forKey: "spacingGesture") } }
     var lassoGesture: Bool { get { bool("lassoGesture", default: true) } set { defaults.set(newValue, forKey: "lassoGesture") } }
     var suggestionSize: Int {
         get { let n = defaults.integer(forKey: "suggestionSize"); return [0, 1, 2].contains(n) ? n : 0 }

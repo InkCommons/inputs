@@ -19,6 +19,12 @@ import AppKit
         precondition(!matches(event(.control), drawing: true))
         precondition(!matches(event(.control), sensitive: true))
         precondition(!matches(event(.control), active: false))
+        for flags: NSEvent.ModifierFlags in [[.command, .shift], [.control, .shift]] {
+            let key = event(flags, key: "Z")
+            precondition(InkUndoShortcut.matches(key, active: true, sensitive: false, drawing: false, hasInk: false, canRedo: true))
+            precondition(!matches(key))
+            precondition(!InkUndoShortcut.matches(key, active: true, sensitive: true, drawing: false, hasInk: true, canRedo: true))
+        }
         print("Ink undo shortcut tests passed")
     }
 }

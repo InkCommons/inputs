@@ -103,7 +103,58 @@ import Foundation
         let missedScratch = scratch.map { ["x": $0["x"]! + 1_000, "y": $0["y"]!] }
         let beforeMiss = session.generation
         precondition(!session.applyScratchOut(missedScratch) && session.strokes == beforeScratch && session.generation == beforeMiss)
+        precondition(session.canRedo)
+        session.redo()
+        precondition(session.strokes == [untouched] && !session.canRedo)
+        session.undo()
+        precondition(session.openFiles([(title: "Page", ink: [untouched])]))
+        precondition(!session.canRedo)
+        session.undo()
+        precondition(session.canRedo)
+        let pageID = session.selectedFile
+        precondition(session.selectFile(nil) && session.canRedo)
+        session.redo()
+        precondition(session.strokes == [untouched])
+        precondition(session.selectFile(pageID) && session.canRedo && session.strokes.isEmpty)
+        session.redo()
+        precondition(session.strokes == [untouched])
+        session.undo()
+        session.append([point])
+        precondition(!session.canRedo)
+        session.undo()
+        session.deactivate()
+        precondition(!session.canRedo)
         session.activate()
+
+        let leftStroke = [["x": 80.0, "y": 50.0], ["x": 80.0, "y": 110.0]]
+        let rightStroke = [["x": 200.0, "y": 50.0, "pressure": 0.6, "t": 28.0]]
+        session.append(leftStroke)
+        session.append(rightStroke)
+        let spacingCases: [([(Double, Double)], Double)] = [
+            ([(140, 45), (140, 110)], 24),
+            ([(125, 92), (140, 65), (155, 92)], 40),
+            ([(96, 89), (105, 66), (170, 66), (187, 89)], -112)
+        ]
+        for (samples, dx) in spacingCases {
+            let path = samples.map { ["x": $0.0, "y": $0.1] }
+            precondition(session.applySpacing(path, width: 300, height: 150))
+            var moved = rightStroke
+            moved[0]["x"] = 200 + dx
+            precondition(session.strokes == [leftStroke, moved])
+            session.undo()
+            precondition(session.strokes == [leftStroke, rightStroke])
+            session.redo()
+            precondition(session.strokes == [leftStroke, moved])
+            session.undo()
+        }
+        let down = [["x": 140.0, "y": 45.0], ["x": 140.0, "y": 110.0]]
+        precondition(!session.applySpacing(down, width: 210, height: 150))
+        precondition(!session.applySpacing(down.reversed(), width: 300, height: 150))
+        session.append([["x": 130, "y": 50], ["x": 150, "y": 50]])
+        precondition(!session.applySpacing(down, width: 300, height: 150))
+        session.undo()
+        session.clear()
+        precondition(!session.canUndo && !session.canRedo)
         // Two independent commands on neighbouring symbols, then undo both.
         let other = [["x": 110.0, "y": -28.0], ["x": 132.0, "y": -28.0]]
         session.append(crossed); session.append(other)
