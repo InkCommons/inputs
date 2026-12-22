@@ -39,35 +39,33 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.isDrawing = false
-            if self.preferences.spacingGesture, let size = self.panel?.paperSize,
-               self.session.applySpacing(stroke, width: Double(size.width), height: Double(size.height)) {
+            let area = self.preferences.spacingGesture ? self.panel?.paperSize : nil
+            switch self.session.applyGesture(stroke, spacingArea: area, scratch: self.preferences.scratchOutGesture,
+                                             lasso: self.preferences.lassoGesture) {
+            case .shift:
                 self.panel?.suppressNextAutomaticAdvance()
                 self.markCandidatesStale()
                 self.panel?.update(strokes: self.session.strokes)
                 self.panel?.showStatus("Spacing changed. Undo restores the previous position.")
                 self.scheduleRecognition(); return
-            }
-            if self.preferences.scratchOutGesture && self.session.applyScratchOut(stroke) {
+            case .erase:
                 self.panel?.suppressNextAutomaticAdvance()
                 if self.session.strokes.isEmpty { self.invalidateCandidates() } else { self.markCandidatesStale() }
                 self.panel?.update(strokes: self.session.strokes)
                 self.panel?.showStatus("Scratch-out erased ink. Undo restores it.")
                 self.scheduleRecognition(); return
-            }
-            if self.preferences.lassoGesture {
-                let selected = InkEditingGestures.lassoSelection(stroke, ink: self.session.strokes)
-                if !selected.isEmpty {
-                    let xs = stroke.compactMap { $0["x"] }, ys = stroke.compactMap { $0["y"] }
-                    if let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() {
-                        self.selectedStrokes = selected; self.selectedStrokeGeneration = self.session.generation
-                        self.pendingLassoStroke = stroke
-                        self.panel?.suppressNextAutomaticAdvance()
-                        self.panel?.showGestureSelection(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), indices: selected)
-                        self.invalidateCandidates()
-                        self.panel?.showStatus("Drag selection, choose a reading or Eraser; Undo keeps the loop.")
-                        self.recognize(); return
-                    }
+            case .select(let selected):
+                let xs = stroke.compactMap { $0["x"] }, ys = stroke.compactMap { $0["y"] }
+                if let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() {
+                    self.selectedStrokes = selected; self.selectedStrokeGeneration = self.session.generation
+                    self.pendingLassoStroke = stroke
+                    self.panel?.suppressNextAutomaticAdvance()
+                    self.panel?.showGestureSelection(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), indices: selected)
+                    self.invalidateCandidates()
+                    self.panel?.showStatus("Drag selection, choose a reading or Eraser; Undo keeps the loop.")
+                    self.recognize(); return
                 }
+            case nil: break
             }
             self.session.append(stroke)
             self.markCandidatesStale()

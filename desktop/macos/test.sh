@@ -22,7 +22,7 @@ swiftc -framework AppKit "$ROOT/Sources/InkUndoShortcut.swift" "$ROOT/Tests/InkU
 "$BINARY"
 swiftc -framework AppKit -framework WebKit "$ROOT/Sources/MathCandidateRow.swift" "$ROOT/Tests/MathCandidateRowTests.swift" -o "$BINARY"
 "$BINARY"
-swiftc -swift-version 5 -framework AppKit -framework WebKit "$ROOT/Sources/PaperGeometry.swift" "$ROOT/Sources/SheetNavigation.swift" "$ROOT/Sources/InputPreferences.swift" "$ROOT/Sources/InkEditingGestures.swift" "$ROOT/Sources/InkSession.swift" "$ROOT/Sources/MathCandidateRow.swift" "$ROOT/Sources/InkPanel.swift" "$ROOT/Tests/InkPanelTests.swift" -o "$BINARY"
+swiftc -swift-version 5 -framework AppKit -framework WebKit "$ROOT/Sources/PaperGeometry.swift" "$ROOT/Sources/SheetNavigation.swift" "$ROOT/Sources/InputPreferences.swift" "$ROOT/Sources/InkEditingGestures.swift" "$ROOT/Sources/InkSession.swift" "$ROOT/Sources/MathCandidateRow.swift" "$ROOT/Sources/InkMLImport.swift" "$ROOT/Sources/InkGestureDemo.swift" "$ROOT/Sources/InkPanel.swift" "$ROOT/Tests/InkPanelTests.swift" -o "$BINARY"
 "$BINARY"
 swiftc -framework AppKit -framework WebKit -framework Network "$ROOT/Sources/AssetServer.swift" "$ROOT/Sources/MathEditor.swift" "$ROOT/Tests/MathEditorTests.swift" -o "$BINARY"
 "$BINARY" "$ROOT/MathEditor"

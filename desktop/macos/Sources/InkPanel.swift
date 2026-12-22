@@ -368,6 +368,9 @@ final class InkPanel: NSPanel {
     private let mathCandidates = MathCandidateRow(frame: NSRect(x: 12, y: 260, width: 676, height: 40))
     private let status = NSTextField(labelWithString: "Loading recognition…")
     private let settings = InkSettingsView()
+    private let demoPage = InkSettingsView()
+    private let practice = GesturePracticeView()
+    private var demoChoices: [NonActivatingButton] = []
     private let paperMenu = NonActivatingPopup()
     private let guideSizeMenu = NonActivatingPopup()
     private let suggestionSizeMenu = NonActivatingPopup()
@@ -593,8 +596,12 @@ final class InkPanel: NSPanel {
             field.autoresizingMask = [.minYMargin]; settings.addSubview(field)
         }
         label("Settings", 313)
+        let demos = NonActivatingButton(title: "Gesture demos…", target: self, action: #selector(openDemos))
+        demos.frame = NSRect(x: 96, y: 305, width: 145, height: 30)
+        demos.autoresizingMask = [.minXMargin, .minYMargin]
+        settings.addSubview(demos)
         let gestures = NonActivatingButton(title: "Gestures…", target: self, action: #selector(gesturesPressed(_:)))
-        gestures.frame = NSRect(x: 210, y: 305, width: 170, height: 30); gestures.autoresizingMask = [.minXMargin, .minYMargin]
+        gestures.frame = NSRect(x: 248, y: 305, width: 145, height: 30); gestures.autoresizingMask = [.minXMargin, .minYMargin]
         settings.addSubview(gestures)
         let export = NonActivatingButton(title: "Export InkML…", target: self, action: #selector(exportPressed))
         export.frame = NSRect(x: 400, y: 305, width: 175, height: 30); export.autoresizingMask = [.minXMargin, .minYMargin]
@@ -670,6 +677,78 @@ final class InkPanel: NSPanel {
         settings.addSubview(resetWindow)
         settings.isHidden = true; contentView?.addSubview(settings)
         rebuildPaperMenu()
+        setupDemos()
+    }
+
+    private func setupDemos() {
+        demoPage.frame = settings.bounds
+        demoPage.autoresizingMask = [.width, .height]
+        demoPage.isHidden = true
+        settings.addSubview(demoPage)
+        func control(_ title: String, _ selector: Selector, _ frame: NSRect) -> NonActivatingButton {
+            let item = NonActivatingButton(title: title, target: self, action: selector)
+            item.frame = frame
+            item.autoresizingMask = [.minYMargin]
+            demoPage.addSubview(item)
+            return item
+        }
+        let title = NSTextField(labelWithString: "Gesture demos")
+        title.font = .boldSystemFont(ofSize: 16)
+        title.frame = NSRect(x: 18, y: 304, width: 165, height: 24)
+        title.autoresizingMask = [.minYMargin]
+        demoPage.addSubview(title)
+        let back = control("Back to settings", #selector(closeDemos), NSRect(x: 530, y: 300, width: 150, height: 34))
+        back.autoresizingMask = [.minXMargin, .minYMargin]
+        _ = control("Replay", #selector(replayDemo), NSRect(x: 200, y: 300, width: 110, height: 34))
+        for (index, item) in InkGestureExample.allCases.enumerated() {
+            let choice = control(item.rawValue, #selector(chooseDemo(_:)),
+                                 NSRect(x: 18, y: CGFloat(252 - 39 * index), width: 163, height: 34))
+            choice.tag = index
+            demoChoices.append(choice)
+        }
+        practice.frame = NSRect(x: 200, y: 85, width: 480, height: 201)
+        practice.autoresizingMask = [.width, .height]
+        practice.setAccessibilityLabel("Practice the selected gesture here")
+        demoPage.addSubview(practice)
+        let hint = NSTextField(wrappingLabelWithString: "")
+        hint.frame = NSRect(x: 200, y: 41, width: 480, height: 38)
+        hint.autoresizingMask = [.width]
+        hint.setAccessibilityRole(.staticText)
+        demoPage.addSubview(hint)
+        practice.onMessage = { [weak hint] message in hint?.stringValue = message }
+        let note = NSTextField(labelWithString: "Try it here. Your writing and settings stay unchanged.")
+        note.frame = NSRect(x: 200, y: 14, width: 480, height: 22)
+        note.autoresizingMask = [.width]
+        note.textColor = .secondaryLabelColor
+        demoPage.addSubview(note)
+    }
+
+    @objc private func openDemos() {
+        demoPage.isHidden = false
+        chooseDemo(demoChoices[0])
+    }
+
+    @objc private func chooseDemo(_ sender: NSButton) {
+        for button in demoChoices {
+            button.recommended = sender === button
+            button.setAccessibilityValue(button.recommended ? "On" : "Off")
+            button.needsDisplay = true
+        }
+        practice.show(InkGestureExample.allCases[sender.tag])
+    }
+
+    @objc private func replayDemo() {
+        if let item = practice.example { practice.show(item, replay: true) }
+    }
+
+    @objc private func closeDemos() {
+        practice.stop()
+        demoPage.isHidden = true
+    }
+
+    override func orderOut(_ sender: Any?) {
+        closeDemos()
+        super.orderOut(sender)
     }
 
     func update(strokes: [[[String: Double]]]) {

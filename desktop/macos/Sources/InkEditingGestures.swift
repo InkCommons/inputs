@@ -20,22 +20,23 @@ enum InkEditingGestures {
               let minX = points.map({ $0.x }).min(), let maxX = points.map({ $0.x }).max(),
               let top = points.map({ $0.y }).min(), let bottom = points.map({ $0.y }).max() else { return nil }
         let w = maxX - minX, h = bottom - top, mid = (minX + maxX) / 2
-        guard (16...180).contains(h), w <= 180 else { return nil }
+        guard (9...180).contains(h), w <= 180 else { return nil }
         var length = 0.0
         for (a, b) in zip(points, points.dropFirst()) { length += hypot(b.x - a.x, b.y - a.y) }
         let bridge: Bool
         let amount: Double
-        if w <= h * 0.22, last.y - first.y >= h * 0.9, length <= h * 1.3 {
+        if h >= 16, w <= h * 0.22, last.y - first.y >= h * 0.9, length <= h * 1.3 {
             bridge = false
             amount = 24
         } else {
-            guard w >= 14, last.x - first.x >= w * 0.85, bottom - min(first.y, last.y) <= h * 0.25,
+            guard w >= 9, abs(last.x - first.x) >= w * 0.78, bottom - min(first.y, last.y) <= h * 0.45,
                   length <= (w + 2 * h) * 1.2 else { return nil }
             let crown = points.filter { $0.y - top <= h * 0.25 }
             guard let start = crown.first, let end = crown.last else { return nil }
-            let span = end.x - start.x
-            bridge = span >= 0.45 * w && w >= 1.5 * h
-            guard bridge || (span <= 0.35 * w && abs(start.x - mid) <= 0.3 * w && w <= 2 * h) else { return nil }
+            let span = abs(end.x - start.x)
+            let apex = (start.x + end.x) / 2
+            bridge = h >= 16 && span >= 0.45 * w && w >= 1.5 * h
+            guard bridge || (span <= 0.44 * w && abs(apex - mid) <= 0.28 * w && w <= 2.6 * h) else { return nil }
             amount = max(40, w)
         }
         var left = -Double.infinity, right = Double.infinity
@@ -43,13 +44,15 @@ enum InkEditingGestures {
         for (index, item) in ink.enumerated() {
             guard let samples = coordinates(item), let a = samples.map({ $0.x }).min(),
                   let b = samples.map({ $0.x }).max(), let low = samples.map({ $0.y }).min(),
-                  let high = samples.map({ $0.y }).max(), high >= top - h, low <= bottom + h else { return nil }
+                  let high = samples.map({ $0.y }).max(), high >= top - max(24, h), low <= bottom + max(24, h) else { return nil }
             if b <= mid - 3 { left = max(left, b) }
             else if a >= mid + 3 { right = min(right, a); indices.append(index) }
             else { return nil }
         }
         let gap = right - left
-        guard gap <= 200, minX >= left, maxX <= right, !bridge || w >= gap / 2 else { return nil }
+        // Allow a little overhang at the feet while keeping the cut clear.
+        let tolerance = !bridge && amount >= 40 ? min(12, 0.3 * w) : 0
+        guard gap <= 200, minX >= left - tolerance, maxX <= right + tolerance, !bridge || w >= gap / 2 else { return nil }
         return (indices, bridge ? 8 - gap : amount)
     }
 
