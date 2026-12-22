@@ -38,7 +38,14 @@ Touch outside a selection to deselect and return to the pen. This contact leaves
 
 Double-click or double-tap inside a selection to open its actions. **Edit formula…** and **Redraw as handwriting** use the first compatible reading shown at the top of the menu. Hold a different suggestion to edit that reading. **Rewrite by hand** clears just the selection and returns to the pen. Undo new strokes first, then undo the removal to recover the original. Dragging moves the selection without opening the menu.
 
-The macOS prototype also has experimental automatic editing gestures. Scratch back and forth across ink to erase the touched strokes, or draw a closed loop around strokes to select them. Drag a selection to move it. **Undo stroke** restores an erasure or move; immediately after an automatic selection it keeps the loop as ordinary ink instead. The **Gestures…** settings let you turn scratch-out and loop selection off independently. Gestures can be confused with handwriting, so review their effect before continuing; they affect only ink in the sheet.
+**Editing gestures on macOS**
+
+Use the pen with **Gestures…** enabled. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop.
+
+- **Scratch out ink** — cross the target three times in a narrow band without lifting the pen. For a wider zigzag, use five or more passes. Horizontal, vertical and diagonal sweeps work. The scratch removes whole strokes it touches. A miss remains ink. **Undo stroke** restores the erased strokes together.
+- **Circle ink to select** — draw a generous closed loop around whole strokes. Drag inside the frame to move them, double-tap inside for actions or tap the eraser to delete them. Touch outside the frame to deselect. **Undo stroke** immediately after circling recovers the loop as handwriting.
+
+Gestures affect only the current sheet. A handwritten symbol can resemble a command. Switch either gesture off independently in **Gestures…** when writing similar shapes.
 
 Dragging InkML files onto the sheet or choosing InkCommons Handwriting with **Open With** opens each file in its own tab beside the original writing sheet. Select a tab to switch pages. Files are read locally and are not overwritten. If no suitable input session is active, select a non-sensitive text field first. Imported pages remain available only for that input session. The importer supports a subset of InkML; unsupported files are rejected rather than silently converted.
 
