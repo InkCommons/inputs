@@ -8,6 +8,16 @@ See the [handwriting keyboard roadmap](ROADMAP.md) for planned editing tools, fo
 
 Run `npx --yes serve .` in this directory (or use another static HTTP server), then open `/prototype/`. A phone must be able to reach the server over the local network. Copying requires HTTPS or localhost; otherwise the recognized text can be selected and copied manually.
 
+Choose **Auto**, **Text**, **Number**, **Alphanumeric**, **Inline math** or **Formula (LaTeX)** above the sheet. Switching modes keeps the ink and discards suggestions from the previous mode. Settings offers three suggestion sizes and an option to render formulas. Serve the repository root to share the Android MathML sanitizer. A standalone copy of the prototype falls back to literal LaTeX. Copying a rendered formula preserves its source.
+
+Select the eraser and touch or cross a stroke to remove it in full. Hold the eraser to choose **One gesture** or **Stay active**, or select the pen to write again. **Undo stroke** reverses a whole eraser gesture, even if it removed the last strokes. The sheet remembers up to 128 erasures. **Clear ink** discards the undo history.
+
+<img src="docs/screenshots/web-formula-synthetic.png" width="390" alt="Mobile browser showing the recognized fraction one over one plus x and its LaTeX source">
+
+The browser screenshot uses synthetic strokes and a local copy of the demo reader in Chromium with a mobile viewport.
+
+Swipe or scroll the suggestions to browse readings already returned by the recognizer; click a suggestion to select it. The list is finite; reaching its end does not generate additional readings.
+
 At startup the prototype downloads the public InkCommons demo engine and model from inkcommons.github.io and Hugging Face. Recognition runs in the browser; this prototype does not send ink to those services. The services can see the download request. Internet access is currently required. The demo engine may change, so this is not yet a reproducible release. Ink and recognized text are not saved and are lost on reload; preferences are stored locally when browser storage is available.
 
 Automatic sheet navigation currently supports left-to-right writing only. The supplied recognition model is a French preview and does not establish support for right-to-left languages.
