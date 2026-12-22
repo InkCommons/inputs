@@ -24,6 +24,46 @@ export function hasFractionShape(strokes) {
   });
 }
 
+// Without surrounding prose, require a single fraction rooted at the actual
+// bar. Each branch must stay on its side and own each input stroke exactly once.
+function completeFraction(candidate, strokes, boxes, bar) {
+  if (typeof candidate?.latex !== 'string') return false;
+  const { symbols, relations, unassigned, latex } = candidate;
+  if (!/^\\frac\s*\{/.test(latex) || !Array.isArray(unassigned) || unassigned.length ||
+      !Array.isArray(symbols) || symbols.length < 3 || symbols.length > strokes.length ||
+      !Array.isArray(relations) || relations.length !== symbols.length - 1) return false;
+  const root = symbols.findIndex(s => s?.label === '-' && s.ink?.length === 1 && s.ink[0]?.stroke === bar.id);
+  if (root < 0) return false;
+  const children = symbols.map(() => []);
+  for (const edge of relations) {
+    if (!Number.isInteger(edge?.parent) || !children[edge.parent] ||
+        !Number.isInteger(edge.child) || !children[edge.child]) return false;
+    children[edge.parent].push(edge);
+  }
+  const branches = children[root];
+  if (branches.length !== 2 || !branches.some(e => e.relation === 'Above') ||
+      !branches.some(e => e.relation === 'Below')) return false;
+  const seen = new Set();
+  const covered = new Set();
+  function visit(index, side) {
+    if (seen.has(index)) return false;
+    seen.add(index);
+    const ink = symbols[index]?.ink;
+    if (!Array.isArray(ink) || !ink.length) return false;
+    for (const range of ink) {
+      const id = range?.stroke;
+      if (!Number.isInteger(id) || !strokes[id] || covered.has(id) ||
+          range.start !== 0 || range.end !== strokes[id].length) return false;
+      const b = boxes[id];
+      if (side === 'Above' && b.bottom >= bar.top) return false;
+      if (side === 'Below' && b.top <= bar.bottom) return false;
+      covered.add(id);
+    }
+    return children[index].every(edge => visit(edge.child, side ?? edge.relation));
+  }
+  return visit(root, null) && seen.size === symbols.length && covered.size === strokes.length;
+}
+
 // Fallback for a curved fraction bar split across layout regions. A complete,
 // unambiguous horizontal partition is required; the ordinary reading remains.
 export async function fractionFallback(strokes, textReader, textOptions, mathReader, alternatives = false) {
@@ -39,7 +79,10 @@ export async function fractionFallback(strokes, textReader, textOptions, mathRea
     }).sort((a, b) => b.width - a.width);
   if (!bars.length || (bars[1] && bars[1].width >= bars[0].width * 0.7)) return null;
   const bar = bars[0], left = [], math = [], right = [];
-  const overhang = bar.width * 0.15;
+  // Allow a wider glyph only for a standalone fraction. Its graph and
+  // full stroke coverage are checked below. Keep prose boundaries strict.
+  const standalone = boxes.every(b => b.right >= bar.left && b.left <= bar.right);
+  const overhang = bar.width * (standalone ? 0.20 : 0.15);
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
     if (b.right < bar.left) left.push(i);
@@ -48,7 +91,7 @@ export async function fractionFallback(strokes, textReader, textOptions, mathRea
              (b.left + b.right) / 2 >= bar.left && (b.left + b.right) / 2 <= bar.right) math.push(i);
     else return null; // A stroke crosses the boundary: do not guess.
   }
-  if (!math.includes(bar.id) || !left.length && !right.length) return null;
+  if (!math.includes(bar.id)) return null;
   const readText = async ids => {
     if (!ids.length) return '';
     const result = await textReader.recognize(ids.map(i => strokes[i]), { ...textOptions, outputType: 'text' });
@@ -57,7 +100,9 @@ export async function fractionFallback(strokes, textReader, textOptions, mathRea
   const before = await readText(left), after = await readText(right);
   if (before === null || after === null) return null;
   const result = await mathReader.recognize(math.map(i => strokes[i]), { maxCandidates: alternatives ? 3 : 1 });
-  const readings = [...new Set((result.candidates || []).map(candidate => candidate.latex)
+  const readings = [...new Set((result.candidates || [])
+    .filter(candidate => !standalone || completeFraction(candidate, strokes, boxes, bar))
+    .map(candidate => candidate.latex)
     .filter(latex => typeof latex === 'string' && latex.includes('\\frac') && !/[\r\n$]/.test(latex))
     .map(latex => [before, `$${latex}$`, after].filter(Boolean).join(' ')))];
   return alternatives ? readings : readings[0] ?? null;

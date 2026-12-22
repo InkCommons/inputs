@@ -1,15 +1,52 @@
 import { automaticScrollTarget } from './sheet-navigation.mjs';
+import { eraseStrokes } from './eraser.mjs';
+
+// A standalone copy of the prototype can still display literal LaTeX.
+const { sanitizeMathML } = await import('../android/app/src/main/assets/mathml-sanitize.mjs')
+  .catch(() => ({ sanitizeMathML: () => null }));
 
 const sheet = document.querySelector('#sheet');
 const canvas = document.querySelector('#ink');
 const context = canvas.getContext('2d');
 const status = document.querySelector('#status');
 const read = document.querySelector('#read');
+const inputMode = document.querySelector('#input-mode');
 const text = document.querySelector('#text');
 const alternatives = document.querySelector('#alternatives');
+const suggestionSize = document.querySelector('#suggestion-size');
+const renderMath = document.querySelector('#render-math');
+let currentMath = new Map();
+function clearAlternatives() {
+  alternatives.replaceChildren();
+  currentMath.clear();
+  alternatives.inert = false;
+  alternatives.scrollLeft = 0;
+}
+function markAlternativesStale() {
+  // Removing the strip during a gesture would move the sheet under the pen.
+  if (alternatives.childElementCount) alternatives.inert = true;
+}
+let candidateDrag = null, suppressCandidateClick = false;
+alternatives.addEventListener('pointerdown', event => {
+  if (event.pointerType === 'mouse' && event.button === 0) candidateDrag = { x: event.clientX, y: event.clientY, scroll: alternatives.scrollLeft, dragging: false };
+});
+window.addEventListener('pointermove', event => {
+  if (!candidateDrag || event.pointerType !== 'mouse') return;
+  const dx = event.clientX - candidateDrag.x, dy = event.clientY - candidateDrag.y;
+  if (Math.abs(dx) > 5 && Math.abs(dx) > Math.abs(dy)) candidateDrag.dragging = true;
+  if (candidateDrag.dragging) { alternatives.scrollLeft = candidateDrag.scroll - dx; event.preventDefault(); }
+});
+window.addEventListener('pointerup', () => {
+  if (candidateDrag?.dragging) { suppressCandidateClick = true; setTimeout(() => { suppressCandidateClick = false; }, 0); }
+  candidateDrag = null;
+});
+window.addEventListener('pointercancel', () => { candidateDrag = null; });
+alternatives.addEventListener('click', event => { if (suppressCandidateClick) { event.preventDefault(); event.stopImmediatePropagation(); } }, true);
+alternatives.addEventListener('dragstart', event => event.preventDefault());
 const autoAdvance = document.querySelector('#auto');
 const autoPreview = document.querySelector('#preview-auto');
 const spaceAfterWord = document.querySelector('#space-after-word');
+const eraserOneShot = document.querySelector('#eraser-one-shot');
 const previewDelay = document.querySelector('#preview-delay');
 const settings = document.querySelector('#settings');
 const params = new URLSearchParams(location.search);
@@ -22,6 +59,10 @@ const MAX_WIDTH = 6000;
 let width = PAGE * 2;
 let strokes = [];
 let active = null;
+let erasing = false;
+let erasePoint = null;
+let beforeErase = null;
+const erasures = [];
 let revision = 0;
 let textRevision = 0;
 let requestedTextRevision = 0;
@@ -46,14 +87,42 @@ try {
   if (typeof saved.advance === 'boolean') autoAdvance.checked = saved.advance;
   if (typeof saved.preview === 'boolean') autoPreview.checked = saved.preview;
   if (typeof saved.spaceAfterWord === 'boolean') spaceAfterWord.checked = saved.spaceAfterWord;
+  if (typeof saved.eraserOneShot === 'boolean') eraserOneShot.checked = saved.eraserOneShot;
+  if ([...inputMode.options].some(option => option.value === saved.mode)) inputMode.value = saved.mode;
+  if (typeof saved.renderMath === 'boolean') renderMath.checked = saved.renderMath;
+  if ([...suggestionSize.options].some(option => option.value === saved.size)) suggestionSize.value = saved.size;
   if (['800', '1200', '2000', '3000'].includes(saved.delay)) previewDelay.value = saved.delay;
 } catch { /* Settings are optional when browser storage is unavailable. */ }
 function saveSettings() {
-  try { localStorage.setItem('inkcommons.inputs.preferences.v1', JSON.stringify({ advance: autoAdvance.checked, preview: autoPreview.checked, spaceAfterWord: spaceAfterWord.checked, delay: previewDelay.value })); } catch { /* Keep the current session usable. */ }
+  try {
+    localStorage.setItem('inkcommons.inputs.preferences.v1', JSON.stringify({
+      mode: inputMode.value, size: suggestionSize.value, renderMath: renderMath.checked,
+      advance: autoAdvance.checked, preview: autoPreview.checked, spaceAfterWord: spaceAfterWord.checked,
+      eraserOneShot: eraserOneShot.checked, delay: previewDelay.value
+    }));
+  } catch { /* Keep the current session usable. */ }
 }
+alternatives.dataset.size = suggestionSize.value;
+suggestionSize.onchange = () => {
+  alternatives.dataset.size = suggestionSize.value;
+  saveSettings();
+};
+renderMath.onchange = () => {
+  for (const button of alternatives.children) displayReading(button, button.dataset.reading);
+  saveSettings();
+};
+inputMode.onchange = () => {
+  revision++;
+  clearAlternatives();
+  if (!textWasEdited) text.value = '';
+  cancelAutomaticAdvance();
+  saveSettings();
+  if (ready) showStatus(strokes.length ? 'Mode changed. Recognize again.' : 'Model ready.');
+  schedulePreview();
+};
 document.querySelector('#settings-open').onclick = () => { cancelAutomaticAdvance(); settings.hidden = false; };
 document.querySelector('#settings-close').onclick = () => { settings.hidden = true; };
-for (const control of [autoAdvance, autoPreview, spaceAfterWord, previewDelay]) control.addEventListener('change', () => { if (!autoAdvance.checked) cancelAutomaticAdvance(); saveSettings(); schedulePreview(); });
+for (const control of [autoAdvance, autoPreview, spaceAfterWord, eraserOneShot, previewDelay]) control.addEventListener('change', () => { if (!autoAdvance.checked) cancelAutomaticAdvance(); saveSettings(); schedulePreview(); });
 text.addEventListener('input', () => { textRevision++; textWasEdited = true; });
 
 function render() {
@@ -93,14 +162,17 @@ function resize() {
   context.setTransform(scale, 0, 0, scale, 0, 0);
   render();
 }
-function setRead() { read.disabled = !ready || busy || active !== null || strokes.length === 0; }
+function setRead() {
+  inputMode.disabled = active !== null;
+  read.disabled = !ready || busy || active !== null || strokes.length === 0;
+}
 window.inkcommonsReadText = () => lastResultRevision === revision && !busy && active === null ? text.value : '';
 function cancelPreview() { clearTimeout(previewTimer); previewTimer = null; }
 function startRead() {
   if (!ready || busy || active !== null || strokes.length === 0) return;
   cancelPreview(); errorRevision = -1; busy = true; requestedTextRevision = textRevision;
   showStatus('Recognizing…'); setRead();
-  worker.postMessage({ type: 'read', strokes, revision });
+  worker.postMessage({ type: 'read', strokes, revision, outputType: inputMode.value });
 }
 function schedulePreview() {
   cancelPreview();
@@ -113,7 +185,8 @@ window.inkcommonsInsertState = () => {
   if (strokes.length === 0) return { state: 'empty', revision };
   if (!busy && lastResultRevision === revision) {
     const singleWord = /^[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*$/u.test(text.value);
-    return { state: 'ready', revision, text: text.value, appendSpace: spaceAfterWord.checked && singleWord };
+    const prose = ['auto', 'text'].includes(inputMode.value);
+    return { state: 'ready', revision, text: text.value, appendSpace: prose && spaceAfterWord.checked && singleWord };
   }
   if (!busy && errorRevision === revision) return { state: 'error', revision };
   if (!busy) startRead();
@@ -124,35 +197,104 @@ function point(event) {
   return { x: event.clientX - rect.left, y: event.clientY - rect.top, t: event.timeStamp,
     ...(event.pointerType === 'pen' ? { pressure: event.pressure } : {}) };
 }
+function eraseTo(next) {
+  const previous = erasePoint || next;
+  const count = Math.max(1, Math.ceil(Math.hypot(next.x - previous.x, next.y - previous.y) / 6));
+  for (let i = 0; i <= count; i++) {
+    const t = i / count;
+    const remaining = eraseStrokes(strokes, previous.x + (next.x - previous.x) * t, previous.y + (next.y - previous.y) * t);
+    if (remaining.length !== strokes.length) { strokes = remaining; revision++; }
+  }
+  erasePoint = next; render(); setRead();
+}
+const eraserButton = document.querySelector('#eraser');
+const penButton = document.querySelector('#pen');
+const eraserMenu = document.querySelector('#eraser-menu');
+let eraserHoldTimer = null, eraserHoldOrigin = null, suppressEraserClick = false;
+function closeEraserMenu() { eraserMenu.hidden = true; eraserButton.setAttribute('aria-expanded', 'false'); }
+function chooseEraserMode(oneShot) {
+  if (active !== null) return;
+  eraserOneShot.checked = oneShot; saveSettings(); closeEraserMenu(); setEraser(true);
+}
+document.querySelector('#eraser-once').onclick = () => chooseEraserMode(true);
+document.querySelector('#eraser-persistent').onclick = () => chooseEraserMode(false);
+eraserButton.addEventListener('pointerdown', event => {
+  if (event.button !== 0 || active !== null) return;
+  suppressEraserClick = false;
+  eraserHoldOrigin = { x: event.clientX, y: event.clientY };
+  eraserHoldTimer = setTimeout(() => {
+    eraserHoldTimer = null; suppressEraserClick = true;
+    const rect = eraserButton.getBoundingClientRect();
+    eraserMenu.style.left = `${Math.max(4, Math.min(rect.left, window.innerWidth - 260))}px`;
+    eraserMenu.style.top = `${Math.max(4, rect.top - 56)}px`;
+    eraserMenu.hidden = false; eraserButton.setAttribute('aria-expanded', 'true');
+  }, 550);
+});
+eraserButton.addEventListener('pointermove', event => {
+  if (eraserHoldOrigin && Math.hypot(event.clientX - eraserHoldOrigin.x, event.clientY - eraserHoldOrigin.y) > 12) {
+    clearTimeout(eraserHoldTimer); eraserHoldTimer = null;
+  }
+});
+for (const name of ['pointerup', 'pointercancel', 'pointerleave']) eraserButton.addEventListener(name, () => { clearTimeout(eraserHoldTimer); eraserHoldTimer = null; });
+eraserButton.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('pointerdown', event => { if (!eraserMenu.hidden && !eraserMenu.contains(event.target) && event.target !== eraserButton) closeEraserMenu(); });
+function setEraser(enabled) {
+  erasing = enabled;
+  eraserButton.setAttribute('aria-pressed', String(erasing));
+  penButton.setAttribute('aria-pressed', String(!erasing));
+  canvas.style.cursor = erasing ? 'crosshair' : '';
+}
+penButton.onclick = () => { if (active === null) { closeEraserMenu(); setEraser(false); } };
+eraserButton.onclick = () => {
+  if (active !== null) return;
+  if (suppressEraserClick) { suppressEraserClick = false; return; }
+  closeEraserMenu();
+  setEraser(!erasing);
+};
 canvas.addEventListener('pointerdown', event => {
   if (active !== null || event.button !== 0) return;
   if (settling) { event.preventDefault(); return; }
   event.preventDefault(); cancelPreview(); cancelAutomaticAdvance(); active = event.pointerId; canvas.setPointerCapture(active);
   if (lastResultRevision === revision) showStatus('Ink changed. Recognize again.');
-  alternatives.replaceChildren();
+  markAlternativesStale();
+  if (erasing) { beforeErase = strokes; revision++; erasePoint = null; eraseTo(point(event)); return; }
   strokes.push([point(event)]); revision++; render(); setRead();
 });
 canvas.addEventListener('pointermove', event => {
   if (event.pointerId !== active) return;
   const samples = event.getCoalescedEvents?.() || [];
+  if (erasing) { for (const sample of samples.length ? samples : [event]) eraseTo(point(sample)); return; }
   for (const sample of samples.length ? samples : [event]) strokes.at(-1).push(point(sample));
   render();
 });
 function end(event) {
   if (event.pointerId !== active) return;
   const last = point(event);
+  if (erasing) {
+    if (event.type === 'pointerup') {
+      eraseTo(last);
+      if (beforeErase.length > strokes.length) {
+        erasures.push({ remaining: strokes.length, before: beforeErase });
+        if (erasures.length > 128) erasures.shift();
+      }
+      if (eraserOneShot.checked) setEraser(false);
+    } else {
+      strokes = beforeErase;
+      render();
+    }
+    active = null; beforeErase = null; erasePoint = null;
+    if (!strokes.length) clearAlternatives();
+    setRead(); schedulePreview(); return;
+  }
   if (event.type === 'pointerup') strokes.at(-1).push(last);
-  if (event.type === 'pointercancel') strokes.pop();
+  else strokes.pop();
   active = null; revision++; render(); setRead();
   if (event.type === 'pointerup') scheduleAutomaticAdvance(last.x);
   schedulePreview();
 }
 canvas.addEventListener('pointerup', end);
 canvas.addEventListener('pointercancel', end);
-canvas.addEventListener('lostpointercapture', event => {
-  if (event.pointerId !== active) return;
-  strokes.pop(); active = null; revision++; render(); setRead(); schedulePreview();
-});
+canvas.addEventListener('lostpointercapture', end);
 document.querySelector('#back').onclick = () => {
   cancelAutomaticAdvance();
   if (active !== null) return;
@@ -204,18 +346,34 @@ function scrollToPosition(next) {
 document.querySelector('#forward').onclick = advance;
 document.querySelector('#undo').onclick = () => {
   cancelAutomaticAdvance();
-  if (active !== null || strokes.length === 0) return;
-  strokes.pop(); revision++; alternatives.replaceChildren();
+  if (active !== null) return;
+  if (erasures.at(-1)?.remaining === strokes.length) strokes = erasures.pop().before;
+  else if (strokes.length) strokes.pop();
+  else return;
+  revision++;
+  if (strokes.length) markAlternativesStale();
+  else clearAlternatives();
   showStatus('Ink changed. Recognize again.'); render(); setRead(); schedulePreview();
 };
 document.querySelector('#clear').onclick = () => {
   cancelAutomaticAdvance();
   if (active !== null) return;
   cancelSettling();
-  cancelPreview(); strokes = []; revision++; alternatives.replaceChildren(); width = PAGE * 2;
+  cancelPreview(); strokes = []; erasures.length = 0; revision++; clearAlternatives(); width = PAGE * 2;
   if (ready) showStatus('Ink cleared.');
   resize(); sheet.scrollLeft = 0; setRead();
 };
+function displayReading(button, candidate) {
+  button.textContent = candidate;
+  if (!renderMath.checked) return;
+  const parts = inputMode.value === 'formula' ? ['', candidate, ''] : candidate.split('$');
+  if (parts.length !== 3) return;
+  const safe = sanitizeMathML(currentMath.get(parts[1]));
+  if (!safe) return;
+  const math = new DOMParser().parseFromString(safe, 'application/xml').documentElement;
+  button.replaceChildren(parts[0], document.importNode(math, true), parts[2]);
+  button.setAttribute('aria-label', candidate);
+}
 const worker = new Worker('./worker.js', { type: 'module' });
 worker.onmessage = ({ data }) => {
   if (data.type === 'ready') { ready = true; read.textContent = 'Recognize'; showStatus('Model ready.'); schedulePreview(); }
@@ -228,10 +386,12 @@ worker.onmessage = ({ data }) => {
     else {
       const candidates = Array.isArray(data.candidates) ? data.candidates.filter(candidate => typeof candidate === 'string' && candidate.length > 0) : [];
       text.value = candidates[0] ?? ''; textWasEdited = false; lastResultRevision = revision;
-      alternatives.replaceChildren();
-      for (const [index, candidate] of [...new Set(candidates)].slice(0, 4).entries()) {
+      clearAlternatives();
+      currentMath = new Map((data.mathmls ?? []).map(item => [item.latex, item.mathml]));
+      for (const [index, candidate] of [...new Set(candidates)].slice(0, 16).entries()) {
         const button = document.createElement(inIme ? 'a' : 'button');
-        button.textContent = candidate;
+        button.dataset.reading = candidate;
+        displayReading(button, candidate);
         if (inIme) {
           button.href = 'https://inputs.inkcommons.invalid/__insert';
           button.setAttribute('aria-label', `Insert ${candidate}`);

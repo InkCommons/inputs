@@ -85,10 +85,13 @@ The engine and model are downloaded at startup from the public InkCommons demo a
 
 `linux/inkcommons_ibus.py` dynamically registers an IBus engine for the current IBus session. It uses a GTK writing panel and the same recognizer in WebKitGTK. IBus focus changes and ink revisions invalidate pending results; password and PIN purposes reported by IBus hide the panel and clear its ink. Ordinary physical key events pass through. The GTK window requests non-activating behavior, which needs validation under real window managers and Wayland compositors.
 
+The panel provides a stroke eraser and an optional **Once** setting to return to writing after one gesture. A long press opens the mode choice. **Undo stroke** restores all strokes erased in one gesture. The panel retains up to 128 erasures in memory and clears the history on focus changes or when the sheet is cleared. Linux is still an early prototype and its eraser needs interactive testing on a real desktop.
+
 The adapter has been exercised in an isolated D-Bus/IBus and Xvfb session. With generated ink and a simulated candidate selection, the IBus client received `bonjour`. This is not yet a real desktop, stylus, accessibility or secure-field test. Test dependencies on Debian include `ibus`, `python3-gi`, `python3-gi-cairo`, `gir1.2-ibus-1.0`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1` and `xvfb`. Run:
 
 ```sh
 /usr/bin/python3 -m unittest discover -s desktop/linux -p 'test_*.py'
+xvfb-run -a /usr/bin/python3 desktop/linux/tests/toolbar.py  # GTK with synthetic events and a stub WebView
 desktop/linux/integration-test.sh  # network-dependent, isolated session, synthetic ink
 ```
 
