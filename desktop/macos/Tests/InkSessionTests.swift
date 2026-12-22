@@ -104,6 +104,18 @@ import Foundation
         let beforeMiss = session.generation
         precondition(!session.applyScratchOut(missedScratch) && session.strokes == beforeScratch && session.generation == beforeMiss)
         session.activate()
+        // Two independent commands on neighbouring symbols, then undo both.
+        let other = [["x": 110.0, "y": -28.0], ["x": 132.0, "y": -28.0]]
+        session.append(crossed); session.append(other)
+        let slanted: [(Double, Double)] = [(10.0, 6.0), (60, -8), (12, 12), (70, -5), (18, 19), (62, 12)]
+        let vertical: [(Double, Double)] = [(116.0, -50.0), (117, -10), (122, -46), (125, -7)]
+        precondition(session.applyScratchOut(slanted.map { ["x": $0.0, "y": $0.1] }))
+        precondition(session.strokes == [other])
+        precondition(session.applyScratchOut(vertical.map { ["x": $0.0, "y": $0.1] }))
+        precondition(session.strokes.isEmpty)
+        session.undo(); precondition(session.strokes == [other])
+        session.undo(); precondition(session.strokes == [crossed, other])
+        session.activate()
         let pasted = [[["x": 7.0, "y": 8.0]]]
         precondition(session.appendPastedInk(pasted) && session.strokes == pasted)
         precondition(session.canUndo)
