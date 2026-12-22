@@ -2,6 +2,8 @@
 
 Handwriting input prototypes for phones and computers. Write at a comfortable size, use Continue to move and extend the sheet without losing ink, then review recognition before using the text.
 
+See the [handwriting keyboard roadmap](ROADMAP.md) for planned editing tools, formula correction and gesture tests.
+
 ## Browser prototype
 
 Run `npx --yes serve .` in this directory (or use another static HTTP server), then open `/prototype/`. A phone must be able to reach the server over the local network. Copying requires HTTPS or localhost; otherwise the recognized text can be selected and copied manually.
