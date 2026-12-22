@@ -150,11 +150,16 @@ import AppKit
         precondition(begins == 1 && completed == 1)
         var selectedRect: CGRect?
         var cancellations = 0
-        panel.onSelection = { selectedRect = $0 }
+        panel.onSelectionBegin = { panel.showCandidates([]) }
+        panel.onSelection = {
+            selectedRect = $0
+            panel.showCandidates(["x+1", "x-1"], formulaMode: true)
+        }
         panel.onSelectionCancelled = { cancellations += 1 }
         let select = button("Select")
         precondition(select.frame.minX > button("⌫").frame.maxX && select.frame.maxX < button("⚙").frame.minX)
         select.performClick(nil)
+        precondition(panel.selectionEnabled)
         func at(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent {
             NSEvent.mouseEvent(with: type, location: canvas.convert(location, to: nil), modifierFlags: [], timestamp: 0,
                                windowNumber: panel.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1)!
@@ -164,7 +169,23 @@ import AppKit
         canvas.mouseUp(with: at(.leftMouseUp, NSPoint(x: 20, y: 5)))
         precondition(selectedRect == CGRect(x: 20, y: 5, width: 70, height: 60))
         precondition(begins == 1 && completed == 1, "Selecting must never draw")
+        content.layoutSubtreeIfNeeded()
+        let held = button("x-1")
+        let point = held.convert(NSPoint(x: held.bounds.midX, y: held.bounds.midY), to: nil)
+        func holdEvent(_ type: NSEvent.EventType) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 4, clickCount: 1, pressure: 1)!
+        }
+        selected = nil
+        edited = nil
+        held.mouseDown(with: holdEvent(.leftMouseDown))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        held.mouseUp(with: holdEvent(.leftMouseUp))
+        precondition(edited == "x-1" && selected == nil, "Holding a second reading of the selection must only request editing")
+        panel.onSelectionBegin = nil
+        panel.onSelection = nil
         select.performClick(nil)
+        precondition(!panel.selectionEnabled)
         canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
         precondition(cancellations == 1 && begins == 2 && completed == 2, "Toggle selection off to resume writing")
         panel.resetSheet()

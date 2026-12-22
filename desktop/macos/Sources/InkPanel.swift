@@ -564,6 +564,7 @@ final class InkPanel: NSPanel {
     }
     @objc private func backPressed() { moveSheet(-1) }
     @objc private func continuePressed() { moveSheet(1) }
+    var selectionEnabled: Bool { canvas.selectionEnabled }
     @objc private func selectPressed() {
         cancelAutomaticAdvance()
         if canvas.selectionEnabled {
@@ -572,6 +573,7 @@ final class InkPanel: NSPanel {
             return
         }
         canvas.selectionEnabled = true
+        onSelectionBegin?()
         selectButton?.recommended = true
         selectButton?.setAccessibilityValue("On")
         selectButton?.needsDisplay = true
