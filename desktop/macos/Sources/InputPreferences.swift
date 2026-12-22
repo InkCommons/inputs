@@ -11,6 +11,10 @@ final class InputPreferences {
     var space: Bool { get { bool("space", default: true) } set { defaults.set(newValue, forKey: "space") } }
     var rememberWindow: Bool { get { bool("rememberWindow", default: true) } set { defaults.set(newValue, forKey: "rememberWindow") } }
     var renderMath: Bool { get { bool("renderMath", default: true) } set { defaults.set(newValue, forKey: "renderMath") } }
+    var mathEditorReturn: String {
+        get { let value = defaults.string(forKey: "mathEditorReturn") ?? "suggestions"; return ["suggestions", "ink"].contains(value) ? value : "suggestions" }
+        set { defaults.set(newValue, forKey: "mathEditorReturn") }
+    }
     var formulaDelimiters: String {
         get { let value = defaults.string(forKey: "formulaDelimiters") ?? "raw"; return ["raw", "inline", "display"].contains(value) ? value : "raw" }
         set { defaults.set(newValue, forKey: "formulaDelimiters") }

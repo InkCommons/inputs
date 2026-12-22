@@ -43,6 +43,38 @@ import AppKit
         precondition(updated.isEnabled)
         updated.performClick(nil)
         precondition(selected == "bonjour encore")
+        let manyReadings = (0..<4).map { "a long formula candidate number \($0) with several terms" }
+        panel.showCandidates(manyReadings)
+        selected = nil
+        let firstReading = button(manyReadings[0])
+        guard let readingScroll = firstReading.enclosingScrollView else { fatalError("No suggestions scroller") }
+        content.layoutSubtreeIfNeeded()
+        let start = firstReading.convert(NSPoint(x: firstReading.bounds.midX, y: firstReading.bounds.midY), to: nil)
+        func candidateEvent(_ type: NSEvent.EventType, _ x: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: x, y: start.y), modifierFlags: [], timestamp: 0,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!
+        }
+        firstReading.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
+        firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
+        precondition(selected == manyReadings[0], "Clicking a suggestion must still select it")
+        var edited: String?
+        panel.onEditCandidate = { edited = $0 }
+        selected = nil
+        firstReading.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
+        precondition(edited == manyReadings[0] && selected == nil, "Holding a suggestion must edit without inserting")
+        selected = nil
+        firstReading.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
+        firstReading.mouseDragged(with: candidateEvent(.leftMouseDragged, start.x - 100))
+        firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x - 100))
+        precondition(readingScroll.contentView.bounds.origin.x > 0 && selected == nil, "Dragging suggestions must scroll without selecting")
+        edited = nil
+        firstReading.mouseDown(with: candidateEvent(.leftMouseDown, start.x))
+        panel.showCandidates(["bonjour encore"])
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
+        firstReading.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
+        precondition(edited == nil && selected == nil, "A detached button must not edit a new reading")
         let fraction = "\\frac { 1 } { 1 + x }"
         let mathml = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mfrac><mn>1</mn><mi>x</mi></mfrac></math>"
         let mixed = "word $\(fraction)$"
@@ -51,7 +83,12 @@ import AppKit
         precondition(!mathRow.isHidden && MathCandidateRow.content(mixed, mathmls: [fraction: mathml], formulaMode: false)?.contains("<mfrac>") == true)
         selected = nil; mathRow.onChoose?(0)
         precondition(selected == mixed)
+        mathRow.onEdit?(0)
+        precondition(edited == mixed)
+        edited = nil
         _ = panel.markCandidatesStale(); selected = nil; mathRow.onChoose?(0)
+        mathRow.onEdit?(0)
+        precondition(edited == nil)
         precondition(selected == nil)
         panel.showCandidates(["bonjour encore"])
         mathRow.onChoose?(0); precondition(selected == nil)
@@ -159,6 +196,12 @@ import AppKit
         guideMenu.selectItem(withTitle: "Large")
         precondition(guideMenu.sendAction(guideMenu.action, to: guideMenu.target))
         precondition(preferences.guideSize == 48 && paperChanges == 2)
+        guard let returnMenu = descendants(content).compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles.contains("Redraw as handwriting") }) else {
+            fatalError("No formula return menu")
+        }
+        returnMenu.selectItem(withTitle: "Redraw as handwriting")
+        precondition(returnMenu.sendAction(returnMenu.action, to: returnMenu.target))
+        precondition(InputPreferences(defaults: defaults).mathEditorReturn == "ink")
         let remember = button("Remember window position and size")
         precondition(remember.state == .on)
         panel.setContentSize(NSSize(width: 1000, height: 500))

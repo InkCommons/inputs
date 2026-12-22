@@ -12,6 +12,10 @@ For standalone Formula mode, **Formula insertion** selects raw LaTeX (the defaul
 
 When available, mathematical suggestions are shown using the recognizer's MathML. **Render formulas in suggestions** is enabled by default and can be disabled in settings to show the original LaTeX. The displayed form never changes the inserted text. The display is local, with scripts and network loading disabled. Command-Z or Control-Z requests undo of the last pending stroke; when there is no ink, the key is passed to the target application. Actual shortcut routing depends on the macOS client and should be tested there.
 
+On macOS, hold a Formula suggestion or a reading containing one `$…$` expression to open **Edit formula**. Use the on-screen keyboard or turn on **Show and edit LaTeX source**. **After editing a formula** defaults to **Return to suggestions**. In Formula mode, **Redraw as handwriting** replaces the page in one undoable step. Unsupported formulas leave the ink intact. The editor uses bundled MathLive 0.111.4 and InkCommons Cursive assets. See `macos/MathEditor/vendor/` for licenses and Cursive revisions.
+
+**Enable physical keyboard** can interrupt the input session. Wait for the focus confirmation before typing. Keys may reach the document if focus changes. After a session change the editor keeps the formula visible and refuses to apply it. **Copy LaTeX** lets you recover the source.
+
 Auto may prioritize a mixed text and LaTeX candidate when it detects a stacked fraction on one line. The plain text reading remains available as an alternative. The segmentation and recognition are experimental and may miss or misread handwritten expressions. The panel can be resized in both dimensions; the baseline and existing coordinates remain fixed. Settings can remember or reset the window frame.
 
 Settings offers **Export InkML…** to save the current strokes in a user-selected file. The export contains the captured coordinates, time and pressure when present, without a truth transcription. The system save dialog may change the active input session; choosing a synchronized folder can synchronize the exported file.

@@ -1,6 +1,6 @@
 import AppKit
 
-private final class NonActivatingButton: NSButton {
+private class NonActivatingButton: NSButton {
     var recommended = false
     var symbolName: String?
     override var acceptsFirstResponder: Bool { false }
@@ -26,6 +26,41 @@ private final class NonActivatingButton: NSButton {
         } else {
             (title as NSString).draw(in: NSRect(x: 4, y: (bounds.height - size.height) / 2, width: max(0, bounds.width - 8), height: size.height), withAttributes: attributes)
         }
+    }
+}
+private final class CandidateButton: NonActivatingButton {
+    var onDrag: ((CGFloat) -> Void)?
+    var onLongPress: (() -> Void)?
+    private var pressTimer: Timer?
+    private var held = false
+    private var start: NSPoint?
+    private var last: NSPoint?
+    private var dragging = false
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        pressTimer?.invalidate()
+        let point = event.locationInWindow
+        start = point; last = point; dragging = false; held = false
+        let timer = Timer(timeInterval: 0.6, repeats: false) { [weak self] _ in
+            guard let self, self.isEnabled, self.start != nil, !self.dragging else { return }
+            self.held = true; self.onLongPress?()
+        }
+        pressTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+    override func mouseDragged(with event: NSEvent) {
+        guard let start, let last else { return }
+        let point = event.locationInWindow
+        if hypot(point.x - start.x, point.y - start.y) > 5 { dragging = true; pressTimer?.invalidate() }
+        if dragging { onDrag?(point.x - last.x) }
+        self.last = point
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard start != nil else { return }
+        pressTimer?.invalidate(); pressTimer = nil
+        defer { start = nil; last = nil }
+        guard isEnabled, !dragging, !held, bounds.contains(convert(event.locationInWindow, from: nil)), let action else { return }
+        sendAction(action, to: target)
     }
 }
 private final class NonActivatingCheckbox: NSButton {
@@ -151,6 +186,7 @@ final class InkPanel: NSPanel {
     private let settings = InkSettingsView()
     private let paperMenu = NonActivatingPopup()
     private let guideSizeMenu = NonActivatingPopup()
+    private let mathReturnMenu = NonActivatingPopup()
     private let delayMenu = NonActivatingPopup()
     private let formulaDelimiterMenu = NonActivatingPopup()
     private let formulaDelimiters = ["raw", "inline", "display"]
@@ -180,6 +216,7 @@ final class InkPanel: NSPanel {
     var onClear: (() -> Void)?
     var onRecognize: (() -> Void)?
     var onSelect: ((String) -> Void)?
+    var onEditCandidate: ((String) -> Void)?
     var onSpace: (() -> Void)?
     var onBackspace: (() -> Void)?
     var onPreferencesChanged: (() -> Void)?
@@ -219,6 +256,10 @@ final class InkPanel: NSPanel {
         mathCandidates.onChoose = { [weak self] index in
             guard let self, !self.mathCandidates.isHidden, !self.candidatesStale, self.displayedCandidates.indices.contains(index) else { return }
             self.onSelect?(self.displayedCandidates[index])
+        }
+        mathCandidates.onEdit = { [weak self] index in
+            guard let self, !self.mathCandidates.isHidden, !self.candidatesStale, self.displayedCandidates.indices.contains(index) else { return }
+            self.onEditCandidate?(self.displayedCandidates[index])
         }
         contentView?.addSubview(mathCandidates)
 
@@ -301,10 +342,20 @@ final class InkPanel: NSPanel {
         done.frame = NSRect(x: 590, y: 305, width: 90, height: 30); done.autoresizingMask = [.minXMargin, .minYMargin]
         settings.addSubview(done)
         for (checkbox, y, selected) in [(advanceCheck, 270, preferences.advance), (previewCheck, 238, preferences.preview), (spaceCheck, 206, preferences.space)] {
-            checkbox.frame = NSRect(x: 20, y: y, width: 550, height: 26); checkbox.autoresizingMask = [.minYMargin]
+            checkbox.frame = NSRect(x: 20, y: y, width: 396, height: 26); checkbox.autoresizingMask = [.minYMargin]
             checkbox.state = selected ? .on : .off; checkbox.target = self; checkbox.action = #selector(preferencesPressed)
             settings.addSubview(checkbox)
         }
+        let returnLabel = NSTextField(labelWithString: "After editing a formula")
+        returnLabel.frame = NSRect(x: 430, y: 267, width: 250, height: 22)
+        returnLabel.textColor = .white; returnLabel.autoresizingMask = [.minXMargin, .minYMargin]
+        settings.addSubview(returnLabel)
+        mathReturnMenu.frame = NSRect(x: 430, y: 234, width: 250, height: 30)
+        mathReturnMenu.autoresizingMask = [.minXMargin, .minYMargin]
+        mathReturnMenu.addItems(withTitles: ["Return to suggestions", "Redraw as handwriting"])
+        mathReturnMenu.selectItem(at: preferences.mathEditorReturn == "ink" ? 1 : 0)
+        mathReturnMenu.target = self; mathReturnMenu.action = #selector(mathReturnPressed)
+        settings.addSubview(mathReturnMenu)
         label("Paper", 176)
         paperMenu.frame = NSRect(x: 20, y: 143, width: 600, height: 30); paperMenu.autoresizingMask = [.width, .minYMargin]
         paperMenu.target = self; paperMenu.action = #selector(paperPressed); settings.addSubview(paperMenu)
@@ -354,7 +405,19 @@ final class InkPanel: NSPanel {
         for view in suggestions.arrangedSubviews { suggestions.removeArrangedSubview(view); view.removeFromSuperview() }
         var width: CGFloat = 0
         for (index, text) in candidates.enumerated() {
-            let button = NonActivatingButton(title: text, target: self, action: #selector(candidatePressed(_:)))
+            let button = CandidateButton(title: text, target: self, action: #selector(candidatePressed(_:)))
+            button.onLongPress = { [weak self, weak button] in
+                guard let self, let button, button.superview != nil, !self.candidatesStale,
+                      self.suggestions.arrangedSubviews.contains(where: { $0 === button }) else { return }
+                self.onEditCandidate?(text)
+            }
+            button.onDrag = { [weak self] dx in
+                guard let self else { return }
+                let clip = self.suggestionScroll.contentView
+                let maximum = max(0, self.suggestions.frame.width - clip.bounds.width)
+                let next = max(0, min(maximum, clip.bounds.origin.x - dx))
+                clip.scroll(to: NSPoint(x: next, y: 0)); self.suggestionScroll.reflectScrolledClipView(clip)
+            }
             if index == 0 { button.recommended = true }
             button.toolTip = "Insert \(text)"; suggestions.addArrangedSubview(button)
             width += max(60, button.intrinsicContentSize.width) + suggestions.spacing
@@ -390,6 +453,7 @@ final class InkPanel: NSPanel {
         paperMenu.selectItem(at: paperIDs.firstIndex(of: preferences.paper) ?? 2)
     }
     var paperSize: NSSize { canvas.bounds.size }
+    var visiblePaperWidth: CGFloat { scrollSheet.contentSize.width }
     var paperBaseline: CGFloat { canvas.baseline }
     func setPaper(_ id: String, geometry: PaperGeometry?) { canvas.paper = id; canvas.guideSize = CGFloat(preferences.guideSize); canvas.geometry = geometry }
     var isSettling: Bool { canvas.isSettling }
@@ -473,6 +537,9 @@ final class InkPanel: NSPanel {
         showCandidates(displayedCandidates, mathmls: displayedMathML, formulaMode: displayedFormulaMode)
         if stale { _ = markCandidatesStale() }
     }
+    @objc private func mathReturnPressed() {
+        preferences.mathEditorReturn = mathReturnMenu.indexOfSelectedItem == 1 ? "ink" : "suggestions"
+    }
     @objc private func formulaDelimiterPressed() {
         let index = formulaDelimiterMenu.indexOfSelectedItem
         guard formulaDelimiters.indices.contains(index) else { return }
@@ -505,6 +572,7 @@ final class InkPanel: NSPanel {
         preferences.guideSize = guideSizes[index]; onPaperChanged?()
     }
     @objc private func candidatePressed(_ sender: NSButton) {
+        guard !candidatesStale, suggestions.arrangedSubviews.contains(where: { $0 === sender }) else { return }
         NSLog("InkCommons: candidate button action")
         onSelect?(sender.title)
     }

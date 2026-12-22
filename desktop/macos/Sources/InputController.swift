@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import InputMethodKit
 
 @objc(InkInputController)
@@ -9,6 +10,8 @@ final class InkInputController: IMKInputController {
     private var engine: RecognitionEngine?
     private var candidates: [String] = []
     private var candidateGeneration: UInt64?
+    private var candidateMathML: [String: String] = [:]
+    private let mathEditor = MathEditor()
     private var pending: DispatchWorkItem?
     private var isDrawing = false
     private var paperRevision = 0
@@ -37,6 +40,7 @@ final class InkInputController: IMKInputController {
         panel.onClear = { [weak self] in self?.clearInk() }
         panel.onRecognize = { [weak self] in self?.recognize() }
         panel.onSelect = { [weak self] text in self?.insert(text) }
+        panel.onEditCandidate = { [weak self] text in self?.editCandidate(text) }
         panel.onSpace = { [weak self] in self?.insertSpace() }
         panel.onBackspace = { [weak self] in self?.deletePrevious() }
         panel.onPreferencesChanged = { [weak self] in self?.scheduleRecognition() }
@@ -61,7 +65,7 @@ final class InkInputController: IMKInputController {
                 reader.onResult = { [weak self] generation, candidates, mathmls, error in
                     guard let self, self.session.active else { return }
                     guard generation == self.session.generation else { self.scheduleRecognition(); return }
-                    self.candidates = candidates; self.candidateGeneration = candidates.isEmpty ? nil : generation
+                    self.candidates = candidates; self.candidateMathML = mathmls; self.candidateGeneration = candidates.isEmpty ? nil : generation
                     if !candidates.isEmpty { self.panel?.showCandidates(candidates, mathmls: mathmls, formulaMode: self.preferences.outputType == "formula") }
                     else { self.panel?.markCandidatesStale() }
                     self.panel?.showStatus(error ?? (candidates.isEmpty ? "No reading found" : ""))
@@ -83,12 +87,13 @@ final class InkInputController: IMKInputController {
     }
 
     private func invalidateCandidates() {
-        candidateGeneration = nil; candidates = []; panel?.showCandidates([])
+        candidateGeneration = nil; candidates = []; candidateMathML = [:]; panel?.showCandidates([])
     }
     override func recognizedEvents(_ sender: Any!) -> Int {
         Int(NSEvent.EventTypeMask.keyDown.union(.flagsChanged).rawValue)
     }
     override func handle(_ event: NSEvent!, client sender: Any!) -> Bool {
+        if mathEditor.isOpen { return false }
         guard let event, InkUndoShortcut.matches(event, active: session.active, sensitive: session.sensitive,
                                                   drawing: isDrawing, hasInk: !session.strokes.isEmpty) else { return false }
         undoStroke()
@@ -148,6 +153,44 @@ final class InkInputController: IMKInputController {
         guard engine?.ready == true else { panel?.showStatus("Loading recognition…"); return }
         panel?.showStatus("Recognizing…")
         engine?.submit(strokes: session.strokes, generation: session.generation, outputType: preferences.outputType)
+    }
+    private func editCandidate(_ candidate: String) {
+        guard let generation = candidateGeneration, candidates.contains(candidate), !isDrawing,
+              !IsSecureEventInputEnabled(), !mathEditor.isOpen, session.mayCommit(generation: generation, text: candidate) else { return }
+        let parts = candidate.components(separatedBy: "$")
+        let formula: String
+        let mixed: Bool
+        if preferences.outputType == "formula" { formula = candidate; mixed = false }
+        else if parts.count == 3 { formula = parts[1]; mixed = true }
+        else { panel?.showStatus("Hold a formula suggestion to edit it."); return }
+        let mode = preferences.mathEditorReturn
+        if mixed && mode == "ink" { panel?.showStatus("Handwriting return is available for Formula mode only."); return }
+        mathEditor.open(latex: formula, mode: mode) { [weak self] edited, mathml, strokes in
+            guard let edited else { return true }
+            guard let self, self.candidateGeneration == generation,
+                  self.candidates.contains(candidate), !self.isDrawing, !IsSecureEventInputEnabled(),
+                  self.session.mayCommit(generation: generation, text: candidate) else {
+                NSLog("InkCommons: editor result rejected because the writing session changed")
+                return false
+            }
+            if mode == "ink" {
+                guard let panel = self.panel, let strokes,
+                      let placed = SyntheticFormulaInk.place(strokes, width: min(1800, Double(panel.visiblePaperWidth)),
+                          height: Double(panel.paperSize.height), baseline: Double(panel.paperBaseline)),
+                      self.session.replaceWithSynthetic(placed) else { return false }
+                self.pending?.cancel(); panel.cancelAutomaticAdvance(); panel.resetSheet()
+                self.invalidateCandidates(); panel.update(strokes: self.session.strokes)
+                if self.engine?.busy == true { panel.showStatus("Recognize to update suggestions.") }
+                else { self.recognize() }
+                return true
+            }
+            let result = mixed ? parts[0] + "$" + edited + "$" + parts[2] : edited
+            if let mathml { self.candidateMathML[edited] = mathml }
+            self.candidates = [result] + self.candidates.filter { $0 != result && $0 != candidate }
+            self.panel?.showCandidates(self.candidates, mathmls: self.candidateMathML, formulaMode: self.preferences.outputType == "formula")
+            NSLog("InkCommons: editor result returned to suggestions")
+            return true
+        }
     }
     private func insert(_ text: String) {
         guard let generation = candidateGeneration, candidates.contains(text),
