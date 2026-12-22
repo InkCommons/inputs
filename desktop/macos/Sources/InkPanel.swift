@@ -155,6 +155,7 @@ private final class InkCanvas: NSView {
     var selectionRect: CGRect? { didSet { needsDisplay = true } }
     var selectedStrokeIndices: Set<Int> = [] { didSet { lastSelectionTap = nil; needsDisplay = true } }
     var onSelectionActions: ((CGPoint) -> Void)?
+    var onDismissSelection: (() -> Void)?
     private var lastSelectionTap: (point: CGPoint, time: TimeInterval)?
     private var movingSelection = false
     private var selectionStart: CGPoint?
@@ -271,7 +272,13 @@ private final class InkCanvas: NSView {
         guard !isSettling else { rejectingGesture = true; return }
         let location = convert(event.locationInWindow, from: nil)
         // Starting a move invalidates the readings. Wait for a real drag.
-        if !eraserEnabled, let rect = selectionRect, rect.contains(location), !selectedStrokeIndices.isEmpty {
+        if !eraserEnabled, let rect = selectionRect, !selectedStrokeIndices.isEmpty {
+            guard rect.contains(location) else {
+                // Consume this entire contact before either the pen or Select can start.
+                rejectingGesture = true
+                onDismissSelection?()
+                return
+            }
             selectionMoveStart = location; selectionMoveOffset = .zero; return
         }
         lastSelectionTap = nil
@@ -440,6 +447,7 @@ final class InkPanel: NSPanel {
         canvas.canAcceptDrop = { [weak self] in self?.canAcceptDrop?() ?? false }
         canvas.onDrop = { [weak self] board, point in self?.onDrop?(board, point) ?? false }
         canvas.onSelection = { [weak self] rect in self?.onSelection?(rect) }
+        canvas.onDismissSelection = { [weak self] in self?.penPressed() }
         canvas.onSelectionActions = { [weak self] point in
             guard let self, let menu = self.makeSelectionMenu?() else { return }
             menu.popUp(positioning: nil, at: point, in: self.canvas)
