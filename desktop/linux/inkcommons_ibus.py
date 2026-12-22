@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """Experimental IBus input method. Run manually on an IBus desktop only."""
 import json
+import math
 import sys
 import time
 
@@ -19,6 +20,7 @@ class WritingPanel(Gtk.Window):
         super().__init__(title="InkCommons handwriting")
         self.owner = owner
         self.current = []
+        self.erase_previous = None
         self.set_default_size(700, 300)
         self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
         self.set_keep_above(True)
@@ -28,7 +30,10 @@ class WritingPanel(Gtk.Window):
         box.set_border_width(8)
         self.add(box)
         self.candidates = Gtk.Box(spacing=4)
-        box.pack_start(self.candidates, False, False, 0)
+        candidate_scroll = Gtk.ScrolledWindow()
+        candidate_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        candidate_scroll.add(self.candidates)
+        box.pack_start(candidate_scroll, False, False, 0)
         self.canvas = Gtk.DrawingArea()
         self.canvas.set_size_request(500, 180)
         self.canvas.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
@@ -45,6 +50,38 @@ class WritingPanel(Gtk.Window):
             button.connect("clicked", lambda _button, action=callback: action())
             left.pack_start(button, False, False, 0)
         controls.pack_start(left, False, False, 0)
+        self.pen = Gtk.ToggleButton(label="✎")
+        self.pen.set_tooltip_text("Pen")
+        self.pen.get_accessible().set_name("Pen")
+        self.pen.set_can_focus(False)
+        self.pen.set_active(True)
+        controls.pack_start(self.pen, False, False, 0)
+        self.eraser = Gtk.ToggleButton()
+        eraser_icon = Gtk.DrawingArea()
+        eraser_icon.set_size_request(18, 18)
+        def draw_eraser(widget, cr):
+            color = widget.get_style_context().get_color(widget.get_state_flags())
+            cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+            cr.set_line_width(1.7); cr.set_line_join(1)
+            cr.move_to(2, 11); cr.line_to(10, 3); cr.line_to(16, 9); cr.line_to(10, 15); cr.line_to(6, 15); cr.close_path(); cr.stroke()
+            cr.move_to(7, 6); cr.line_to(13, 12); cr.stroke()
+            cr.move_to(10, 16); cr.line_to(17, 16); cr.stroke()
+            return False
+        eraser_icon.connect("draw", draw_eraser)
+        self.eraser.set_image(eraser_icon)
+        self.eraser.get_accessible().set_name("Eraser")
+        self.eraser.set_tooltip_text("Touch a stroke to remove it")
+        self.eraser.set_can_focus(False)
+        controls.pack_start(self.eraser, False, False, 0)
+        self.eraser.connect("toggled", lambda button: self.pen.set_active(not button.get_active()))
+        self.pen.connect("toggled", self.toggle_pen)
+        self.eraser_once = Gtk.CheckButton(label="Once")
+        self.eraser_once.set_tooltip_text("Turn the eraser off after one gesture")
+        self.eraser_once.set_can_focus(False)
+        controls.pack_start(self.eraser_once, False, False, 0)
+        self.eraser_hold = Gtk.GestureLongPress.new(self.eraser)
+        self.eraser_hold.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.eraser_hold.connect("pressed", self.show_eraser_menu)
         space = Gtk.Button(label="Space")
         space.set_can_focus(False); space.set_size_request(180, -1)
         space.connect("clicked", lambda _button: owner.insert_space())
@@ -83,6 +120,34 @@ class WritingPanel(Gtk.Window):
                 cr.arc(first["x"], first["y"], 1.75, 0, 6.283185307); cr.fill()
         return False
 
+    def cancel_gesture(self):
+        self.current = []
+        if self.erase_previous is not None:
+            self.owner.session.end_erase()
+            self.erase_previous = None
+            if self.eraser_once.get_active():
+                self.eraser.set_active(False)
+        self.canvas.queue_draw()
+
+    def toggle_pen(self, button):
+        if button.get_active():
+            self.eraser.set_active(False)
+        elif not self.eraser.get_active():
+            button.set_active(True)
+
+    def show_eraser_menu(self, gesture, _x, _y):
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        menu = Gtk.Menu()
+        for label, once in (("One gesture", True), ("Stay active", False)):
+            item = Gtk.CheckMenuItem(label=label)
+            item.set_active(self.eraser_once.get_active() == once)
+            def choose(_item, value=once):
+                self.eraser_once.set_active(value); self.eraser.set_active(True)
+            item.connect("activate", choose)
+            menu.append(item)
+        menu.show_all()
+        menu.popup_at_widget(self.eraser, Gdk.Gravity.NORTH_WEST, Gdk.Gravity.SOUTH_WEST, None)
+
     @staticmethod
     def point(event):
         point = {"x": event.x, "y": event.y, "t": float(event.time)}
@@ -94,25 +159,50 @@ class WritingPanel(Gtk.Window):
     def down(self, _widget, event):
         if event.button != 1 or not self.owner.session.active or self.owner.session.sensitive:
             return False
+        if self.current or self.erase_previous is not None:
+            return False
         self.owner.cancel()
         self.owner.session.begin_stroke()
         self.owner.mark_candidates_stale()
+        if self.eraser.get_active():
+            self.owner.session.begin_erase()
+            self.erase_previous = self.point(event)
+            self.erase_to(self.erase_previous)
+            return True
         self.current = [self.point(event)]
         self.canvas.queue_draw()
         return True
 
     def move(self, _widget, event):
+        if self.erase_previous is not None:
+            self.erase_to(self.point(event)); return True
         if self.current:
             self.current.append(self.point(event)); self.canvas.queue_draw()
         return bool(self.current)
 
     def up(self, _widget, event):
+        if event.button == 1 and self.erase_previous is not None:
+            self.erase_to(self.point(event))
+            self.cancel_gesture()
+            self.owner.schedule(); return True
         if event.button != 1 or not self.current:
             return False
         self.current.append(self.point(event))
         stroke, self.current = self.current, []
         self.owner.stroke_finished(stroke); self.canvas.queue_draw()
         return True
+
+    def erase_to(self, point):
+        previous = self.erase_previous or point
+        steps = max(1, math.ceil(math.hypot(point['x']-previous['x'], point['y']-previous['y']) / 6))
+        for i in range(steps + 1):
+            t = i / steps
+            if self.owner.session.erase(previous['x'] + (point['x']-previous['x'])*t,
+                                        previous['y'] + (point['y']-previous['y'])*t):
+                if self.owner.session.strokes: self.owner.mark_candidates_stale()
+                else: self.owner.invalidate_candidates()
+        self.erase_previous = point
+        self.canvas.queue_draw()
 
     def show_candidates(self, values):
         for child in self.candidates.get_children():
@@ -188,33 +278,33 @@ class InkEngine(IBus.Engine):
                 self.busy = False
                 generation = result.get("revision")
                 if self.session.active and generation == self.session.generation:
-                    self.candidates = [v for v in result.get("candidates", []) if isinstance(v, str) and v][:4]
+                    self.candidates = list(dict.fromkeys(v for v in result.get("candidates", []) if isinstance(v, str) and v))[:16]
                     self.candidate_generation = generation
                     if self.candidates:
                         self.panel.show_candidates(self.candidates)
                     else:
                         self.panel.mark_candidates_stale()
                     self.panel.status.set_text(result.get("message", "" if self.candidates else "No reading found"))
-            if self.ready and self.session.strokes and self.candidate_generation != self.session.generation and not self.busy and not self.panel.current:
+            if self.ready and self.session.strokes and self.candidate_generation != self.session.generation and not self.busy and not self.panel.current and self.panel.erase_previous is None:
                 self.schedule()
         self.evaluate("window.inkEngine ? window.inkEngine.poll() : null", consume)
         return True
 
     def do_focus_in(self):
         self.session.activate(); self.session.set_sensitive(self.content_sensitive)
-        self.invalidate_candidates(); self.panel.current = []; self.panel.canvas.queue_draw()
+        self.invalidate_candidates(); self.panel.cancel_gesture()
         if not self.content_sensitive:
             self.panel.show_all()
 
     def do_focus_out(self):
         self.session.deactivate(); self.cancel(); self.invalidate_candidates()
-        self.panel.current = []; self.panel.canvas.queue_draw(); self.panel.hide()
+        self.panel.cancel_gesture(); self.panel.hide()
 
     def do_set_content_type(self, purpose, _hints):
         sensitive = purpose in (IBus.InputPurpose.PASSWORD, IBus.InputPurpose.PIN)
         self.content_sensitive = sensitive
         self.session.set_sensitive(sensitive); self.invalidate_candidates()
-        self.panel.current = []; self.panel.canvas.queue_draw()
+        self.panel.cancel_gesture()
         if sensitive:
             self.panel.hide()
         elif self.session.active:
@@ -241,12 +331,12 @@ class InkEngine(IBus.Engine):
         self.session.append(stroke); self.schedule()
 
     def schedule(self):
-        if self.pending is None and self.session.active and not self.session.sensitive and self.session.strokes and not self.panel.current:
+        if self.pending is None and self.session.active and not self.session.sensitive and self.session.strokes and not self.panel.current and self.panel.erase_previous is None:
             self.pending = GLib.timeout_add(1200, self.recognize)
 
     def recognize(self):
         self.pending = None
-        if not self.ready or self.busy or not self.session.active or self.session.sensitive or not self.session.strokes or self.panel.current:
+        if not self.ready or self.busy or not self.session.active or self.session.sensitive or not self.session.strokes or self.panel.current or self.panel.erase_previous is not None:
             return False
         self.busy = True
         generation = self.session.generation
@@ -264,10 +354,10 @@ class InkEngine(IBus.Engine):
         self.panel.canvas.queue_draw(); self.schedule()
 
     def clear(self):
-        self.cancel(); self.session.clear(); self.invalidate_candidates(); self.panel.canvas.queue_draw()
+        self.cancel(); self.session.clear(); self.invalidate_candidates(); self.panel.cancel_gesture()
 
     def insert(self, text):
-        if not self.panel.current and text in self.candidates and self.session.may_commit(self.candidate_generation, text):
+        if not self.panel.current and self.panel.erase_previous is None and text in self.candidates and self.session.may_commit(self.candidate_generation, text):
             self.commit_text(IBus.Text.new_from_string(text)); self.clear()
 
     def insert_space(self):
