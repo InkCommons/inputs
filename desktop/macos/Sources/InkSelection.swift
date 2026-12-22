@@ -17,6 +17,8 @@ enum InkSelection {
         return box.insetBy(dx: min(0, (box.width - 24) / 2), dy: min(0, (box.height - 24) / 2))
     }
 
+    private static let handleRadius: CGFloat = 9
+
     static func corners(of rect: CGRect) -> [CGPoint] {
         [CGPoint(x: rect.minX, y: rect.minY), CGPoint(x: rect.maxX, y: rect.minY),
          CGPoint(x: rect.minX, y: rect.maxY), CGPoint(x: rect.maxX, y: rect.maxY)]
@@ -30,7 +32,7 @@ enum InkSelection {
         init(start: CGPoint, rect: CGRect) {
             self.start = start
             self.rect = rect
-            handle = InkSelection.corners(of: rect).first { hypot(start.x - $0.x, start.y - $0.y) <= 9 }
+            handle = InkSelection.corners(of: rect).first { hypot(start.x - $0.x, start.y - $0.y) <= InkSelection.handleRadius }
         }
 
         var hitsSelection: Bool { handle != nil || rect.contains(start) }
@@ -46,7 +48,8 @@ enum InkSelection {
             guard length > 0 else { return .identity }
             let delta = (dx * x + dy * y) / (x * x + y * y)
             guard abs(delta) * length >= 1 else { return .identity }
-            let minimum = min(1, 24 / min(rect.width, rect.height))
+            // Leave enough room to grab either handle after shrinking a thin selection.
+            let minimum = min(1, 2 * InkSelection.handleRadius / min(rect.width, rect.height))
             let scale = max(minimum, 1 + delta)
             return CGAffineTransform(a: scale, b: 0, c: 0, d: scale,
                                      tx: anchor.x * (1 - scale), ty: anchor.y * (1 - scale))
