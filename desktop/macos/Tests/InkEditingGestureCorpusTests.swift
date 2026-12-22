@@ -10,9 +10,9 @@ import Foundation
             guard let placed = SyntheticFormulaInk.place(sample.strokes, width: 676, height: 220, baseline: 150) else { fatalError("Synthetic ink cannot be placed: \(sample.id)") }
             var session = InkSession(); session.activate()
             for stroke in placed {
-                precondition(!session.applyScratchOut(stroke), "Ordinary synthetic stroke triggered scratch-out: \(sample.id) stroke \(checked)")
-                precondition(InkEditingGestures.lassoSelection(stroke, ink: session.strokes).isEmpty,
-                             "Ordinary synthetic stroke triggered lasso: \(sample.id) stroke \(checked)")
+                let action = session.applyGesture(stroke, spacingArea: CGSize(width: 676, height: 220),
+                                                  scratch: true, lasso: true)
+                precondition(action == nil, "Ordinary ink triggered \(String(describing: action)) in \(sample.id) at stroke \(checked)")
                 session.append(stroke); checked += 1
             }
         }
