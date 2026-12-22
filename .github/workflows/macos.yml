@@ -1,0 +1,30 @@
+name: macOS handwriting
+
+on:
+  pull_request:
+    paths:
+      - "desktop/macos/**"
+      - "android/app/src/main/assets/**"
+      - "prototype/worker.js"
+      - "prototype/mixed-reading.mjs"
+      - ".github/workflows/macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-handwriting-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the input method without installing it
+        run: sh desktop/macos/build.sh
+      - name: Test handwriting with synthetic ink
+        run: sh desktop/macos/test.sh

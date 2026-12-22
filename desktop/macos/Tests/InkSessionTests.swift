@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 @main struct InkSessionTests {
     static func main() {
@@ -68,6 +69,34 @@ import Foundation
         precondition(session.strokes[0][0]["t"] == 42 && session.strokes[0][0]["pressure"] == 0.5)
         precondition(session.strokes[2][0]["x"] == 5 && session.strokes[2][0]["y"] == 6)
         session.undo(); precondition(session.strokes == beforeSelection)
+        // Scale the fraction as one edit, with an unrelated stroke between its parts.
+        var sheet = InkSession()
+        sheet.activate()
+        sheet.append([["x": 40, "y": 20, "t": 1, "pressure": 0.6]])
+        sheet.append([["x": 20, "y": 40], ["x": 60, "y": 40]])
+        sheet.append(right)
+        sheet.append([["x": 40, "y": 60, "t": 8, "pressure": 0.2]])
+        let fraction = sheet.strokes, stamp = sheet.generation
+        let scale = CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: -20, ty: -20)
+        func resize(_ transform: CGAffineTransform, _ indices: [Int] = [0, 1, 3]) -> Bool {
+            sheet.transformSelection(indices: indices, expectedGeneration: stamp,
+                                     by: transform, width: 100, height: 100)
+        }
+        precondition(!resize(.identity))
+        precondition(!resize(scale, [0, 0]))
+        precondition(!resize(CGAffineTransform(scaleX: -1, y: -1)))
+        precondition(!resize(CGAffineTransform(scaleX: .nan, y: .nan)))
+        precondition(!resize(CGAffineTransform(scaleX: 2, y: 2)), "No partial out-of-bounds edit")
+        precondition(sheet.strokes == fraction && sheet.generation == stamp)
+        precondition(resize(scale))
+        let enlarged = sheet.strokes
+        precondition(enlarged[0] == [["x": 60, "y": 20, "t": 1, "pressure": 0.6]])
+        precondition(enlarged[1] == [["x": 20, "y": 60], ["x": 100, "y": 60]])
+        precondition(enlarged[2] == right)
+        precondition(enlarged[3] == [["x": 60, "y": 100, "t": 8, "pressure": 0.2]])
+        precondition(!resize(CGAffineTransform(scaleX: 0.5, y: 0.5)), "Stale edit")
+        sheet.undo(); precondition(sheet.strokes == fraction)
+        sheet.redo(); precondition(sheet.strokes == enlarged)
         let deleteGeneration = session.generation
         precondition(!session.deleteSelection(indices: [0, 0], expectedGeneration: deleteGeneration))
         precondition(!session.deleteSelection(indices: [0], expectedGeneration: deleteGeneration &- 1))

@@ -61,7 +61,8 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
                     self.selectedStrokes = selected; self.selectedStrokeGeneration = self.session.generation
                     self.pendingLassoStroke = stroke
                     self.panel?.suppressNextAutomaticAdvance()
-                    self.panel?.showGestureSelection(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), indices: selected)
+                    let box = CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+                    self.showSelection(enclosing: box)
                     self.invalidateCandidates()
                     self.panel?.showStatus("Drag selection, choose a reading or Eraser; Undo keeps the loop.")
                     self.recognize(); return
@@ -122,8 +123,8 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onSelection = { [weak self] rect in self?.selectInk(rect) }
         panel.makeSelectionMenu = { [weak self] in self?.selectionMenu() }
         panel.onSelectionCancelled = { [weak self] in self?.cancelInkSelection() }
-        panel.onSelectionMoveBegin = { [weak self] in self?.beginSelectionMove() ?? false }
-        panel.onSelectionMoveEnd = { [weak self] x, y in self?.finishSelectionMove(dx: x, dy: y) }
+        panel.onSelectionDragBegin = { [weak self] in self?.beginSelectionDrag() ?? false }
+        panel.onSelectionDragEnd = { [weak self] transform in self?.finishSelectionDrag(transform) }
         if engine == nil {
             do {
                 let resources = Bundle.main.resourceURL!.appendingPathComponent("recognizer", isDirectory: true)
@@ -145,8 +146,8 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
                     if !candidates.isEmpty { self.panel?.showCandidates(candidates, mathmls: mathmls, formulaMode: self.preferences.outputType == "formula") }
                     else { self.panel?.markCandidatesStale() }
                     let selectionHelp = self.pendingLassoStroke == nil
-                        ? "Drag to move or double-click for actions."
-                        : "Double-click for actions. Undo keeps the loop."
+                        ? "Drag inside to move, corners to resize. Double-click for actions."
+                        : "Drag corners to resize. Double-click for actions. Undo keeps the loop."
                     self.panel?.showStatus(error ?? (candidates.isEmpty ? "No reading found" : (self.selectedStrokes.isEmpty ? "" : selectionHelp)))
                 }
                 engine = reader
@@ -449,9 +450,13 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         selectedStrokes = InkSelection.indices(in: session.strokes, rect: rect)
         selectedStrokeGeneration = selectedStrokes.isEmpty ? nil : session.generation
         guard !selectedStrokes.isEmpty else { panel?.showStatus("No strokes selected; drag again."); return }
-        panel?.showGestureSelection(rect, indices: selectedStrokes)
+        showSelection(enclosing: rect)
         panel?.showStatus("Drag selection, choose a reading, or use Eraser.")
         recognize()
+    }
+    private func showSelection(enclosing rect: CGRect) {
+        let frame = InkSelection.frame(for: selectedStrokes, in: session.strokes, enclosing: rect)
+        panel?.showGestureSelection(frame, indices: selectedStrokes)
     }
     private enum SelectionAction {
         case edit(String, FormulaEdit.Wrap?), redraw(String), recognize, rewrite, delete, deselect
@@ -516,22 +521,26 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         }
     }
 
-    private func beginSelectionMove() -> Bool {
+    private func beginSelectionDrag() -> Bool {
         guard session.active, !session.sensitive, !isDrawing, !IsSecureEventInputEnabled(),
               !selectedStrokes.isEmpty, selectedStrokeGeneration == session.generation else { return false }
         cancelPaste(); pending?.cancel(); isDrawing = true; session.beginStroke()
         selectedStrokeGeneration = session.generation; invalidateCandidates()
         return true
     }
-    private func finishSelectionMove(dx: CGFloat, dy: CGFloat) {
+    private func finishSelectionDrag(_ transform: CGAffineTransform) {
         isDrawing = false
-        guard let panel, let generation = selectedStrokeGeneration else { return }
-        if session.moveSelection(indices: selectedStrokes, expectedGeneration: generation,
-                                 dx: Double(dx), dy: Double(dy), width: Double(panel.paperSize.width), height: Double(panel.paperSize.height)) {
+        guard let panel, let generation = selectedStrokeGeneration, !IsSecureEventInputEnabled() else { return }
+        let resizing = transform.a != 1
+        if session.transformSelection(indices: selectedStrokes, expectedGeneration: generation, by: transform,
+                                      width: Double(panel.paperSize.width), height: Double(panel.paperSize.height)) {
             pendingLassoStroke = nil; selectedStrokeGeneration = session.generation
-            panel.moveSelectionOutline(dx: dx, dy: dy); panel.update(strokes: session.strokes)
-            panel.showStatus("Ink moved. Undo restores its position.")
-        } else if hypot(dx, dy) >= 1 { panel.showStatus("Cannot move ink outside the sheet.") }
+            panel.transformSelectionOutline(by: transform)
+            panel.update(strokes: session.strokes)
+            panel.showStatus(resizing ? "Ink resized. Undo restores its size." : "Ink moved. Undo restores its position.")
+        } else if resizing || hypot(transform.tx, transform.ty) >= 1 {
+            panel.showStatus("Keep the selected ink inside the sheet.")
+        }
         scheduleRecognition()
     }
     private func cancelInkSelection() {
