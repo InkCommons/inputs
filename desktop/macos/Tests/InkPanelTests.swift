@@ -101,6 +101,31 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         button("Gesture demos…").performClick(nil)
         guard let practice = descendants(content).compactMap({ $0 as? GesturePracticeView }).first else { fatalError("Missing practice surface") }
         precondition(!practice.isHiddenOrHasHiddenAncestor && practice.example == .insert)
+        // Replay the exact demo coordinates as local view events. Do not
+        // send events to the window server or to the user's input client.
+        for item in InkGestureExample.allCases {
+            button(item.rawValue).performClick(nil)
+            guard let demo = InkGestureDemo(item) else { fatalError(item.rawValue) }
+            let scale = min(practice.bounds.width / 260, practice.bounds.height / 100)
+            for (index, point) in demo.command.enumerated() {
+                let position = CGPoint(x: practice.bounds.midX + (point["x"]! - 123) * scale,
+                                       y: practice.bounds.midY + (point["y"]! - 45) * scale)
+                let type: NSEvent.EventType = index == 0 ? .leftMouseDown :
+                    (index == demo.command.count - 1 ? .leftMouseUp : .leftMouseDragged)
+                let event = NSEvent.mouseEvent(with: type, location: practice.convert(position, to: nil),
+                                               modifierFlags: [], timestamp: point["t"]! / 1000,
+                                               windowNumber: panel.windowNumber, context: nil,
+                                               eventNumber: index, clickCount: 1, pressure: 0.5)!
+                switch type {
+                case .leftMouseDown: practice.mouseDown(with: event)
+                case .leftMouseUp: practice.mouseUp(with: event)
+                default: practice.mouseDragged(with: event)
+                }
+            }
+            precondition(descendants(content).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.hasPrefix("Gesture recognized.")
+            }, item.rawValue)
+        }
         button("Short scratch").performClick(nil)
         precondition(practice.example == .short)
         button("Replay").performClick(nil)
