@@ -295,6 +295,29 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(panel.activePointerMode == .pen)
         canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
         precondition(completed == 4, "pen must leave selection mode")
+        let beforeDismiss = begins
+        var dismissals = 0
+        panel.onSelectionCancelled = { dismissals += 1 }
+        let area = CGRect(x: 20, y: 20, width: 80, height: 50)
+        // A lasso leaves the pen active. An outside tap must not add a dot.
+        panel.showGestureSelection(area, indices: [0])
+        canvas.mouseDown(with: at(.leftMouseDown, 125, 45))
+        canvas.mouseUp(with: at(.leftMouseUp, 125, 45))
+        precondition(dismissals == 1 && begins == beforeDismiss && completed == 4,
+                     "An outside tap must only dismiss the lasso selection")
+        // A drag starting outside a rectangular selection must not start another rectangle.
+        button("Select strokes").performClick(nil)
+        panel.showGestureSelection(area, indices: [0])
+        canvas.mouseDown(with: at(.leftMouseDown, 125, 45))
+        precondition(dismissals == 2 && panel.activePointerMode == .pen)
+        canvas.mouseDragged(with: at(.leftMouseDragged, 60, 45))
+        canvas.mouseUp(with: at(.leftMouseUp, 40, 45))
+        precondition(begins == beforeDismiss && completed == 4 && selectionCount == 1 && moves == 1 && menus == 2)
+        canvas.mouseDown(with: at(.leftMouseDown, 40, 45))
+        canvas.mouseUp(with: at(.leftMouseUp, 65, 45))
+        precondition(begins == beforeDismiss + 1 && completed == 5 && dismissals == 2,
+                     "The next contact must write normally, even inside the former selection")
+        panel.onSelectionCancelled = nil
         preferences.eraserOneShot = false
         panel.resetSheet()
         panel.scheduleAutomaticAdvance(afterStrokeAt: visibleWidth * 0.82)
