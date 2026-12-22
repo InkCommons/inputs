@@ -46,6 +46,8 @@ Open **Settings → Gesture demos…** for seven offline InkML examples. Select 
 
 The panel tests replay each demo through the writing sheet’s gesture handler, first with the original InkML channels and again with synthetic pressure. They check the affected strokes and coordinates, then undo and redo the edit. For the loop they check the selection before deleting it.
 
+Under **Settings → Gestures…**, hover over a gesture or highlight it with the arrow keys to preview the pen movement. The three **Practice spacing** commands open the corresponding exercise. **Make room** uses a pointed peak (∧), **Close gap** uses a flat bridge (⎴) and **Add space** uses a downward stroke (↓). Practice never enables spacing. Reduce Motion keeps the preview still until you open the exercise and choose **Replay**.
+
 Enable individual gestures under **Settings → Gestures…** to use them on the writing sheet. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop, or to try the spacing gestures.
 
 - **Scratch out ink** — cross the target three times in a narrow band without lifting the pen. For a wider zigzag, use five or more passes. Horizontal, vertical and diagonal sweeps work. The scratch removes whole strokes it touches. A miss remains ink. **Undo stroke** restores the erased strokes together.

@@ -355,7 +355,7 @@ private final class InkCanvas: NSView {
 }
 
 /// The controls do not take focus from the application receiving the text.
-final class InkPanel: NSPanel {
+final class InkPanel: NSPanel, NSMenuDelegate {
     private let preferences: InputPreferences
     private let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 1800, height: 196))
     var activePointerMode: InkPointerMode { canvas.pointerMode }
@@ -977,17 +977,64 @@ final class InkPanel: NSPanel {
     }
     @objc private func eraserOneShotPressed() { preferences.eraserOneShot = eraserOneShotCheck.state == .on }
     func makeGestureMenu() -> NSMenu {
-        let menu = NSMenu(); menu.autoenablesItems = false
-        for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture), ("Circle ink to select", "lasso", preferences.lassoGesture),
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.delegate = self
+        for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture),
+                                      ("Circle ink to select", "lasso", preferences.lassoGesture),
                                       ("Spacing gestures", "spacing", preferences.spacingGesture)] {
             let item = NSMenuItem(title: title, action: #selector(gestureSettingPressed(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = key; item.state = enabled ? .on : .off; menu.addItem(item)
+            item.target = self
+            item.representedObject = key
+            item.state = enabled ? .on : .off
+            if let example = previewExample(item) { item.image = InkGestureDemo(example)?.menuIcon }
+            menu.addItem(item)
         }
         menu.addItem(.separator())
-        let note = menu.addItem(withTitle: "In a gap: ↓ add space, ∧ insert, ⊓ close", action: nil, keyEquivalent: "")
-        note.isEnabled = false
+        menu.addItem(withTitle: "Practice spacing", action: nil, keyEquivalent: "").isEnabled = false
+        for example in [InkGestureExample.insert, .bridge, .space] {
+            let item = menu.addItem(withTitle: example.rawValue + "…", action: #selector(practiceGesture(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = example
+            item.image = InkGestureDemo(example)?.menuIcon
+            item.toolTip = example.hint
+        }
+        let preview = GesturePracticeView(frame: NSRect(x: 0, y: 0, width: 260, height: 100))
+        preview.previewOnly = true
+        preview.show(.insert, animate: false)
+        let footer = NSMenuItem()
+        footer.isEnabled = false
+        footer.view = preview
+        menu.addItem(footer)
         return menu
     }
+
+    private func previewExample(_ item: NSMenuItem) -> InkGestureExample? {
+        switch item.representedObject as? String {
+        case "scratch": return .short
+        case "lasso": return .loop
+        case "spacing": return .insert
+        default: return item.representedObject as? InkGestureExample
+        }
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard let preview = menu.items.last?.view as? GesturePracticeView,
+              let item, let example = previewExample(item) else { return }
+        preview.show(example)
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        (menu.items.last?.view as? GesturePracticeView)?.stop()
+    }
+
+    @objc private func practiceGesture(_ sender: NSMenuItem) {
+        guard let example = sender.representedObject as? InkGestureExample,
+              let index = InkGestureExample.allCases.firstIndex(of: example) else { return }
+        demoPage.isHidden = false
+        chooseDemo(demoChoices[index])
+    }
+
     @objc private func gesturesPressed(_ sender: NSButton) {
         makeGestureMenu().popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height), in: sender)
     }
