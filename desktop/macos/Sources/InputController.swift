@@ -29,6 +29,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         session.activate()
         let panel = self.panel ?? InkPanel(preferences: preferences)
         self.panel = panel
+        panel.claimInput { [weak self] in self?.endWritingSession() }
         selectedStrokes = []; selectedStrokeGeneration = nil; pendingLassoStroke = nil
         isDrawing = false; panel.clearSelection(); invalidateCandidates()
         panel.onStrokeBegin = { [weak self] in
@@ -159,6 +160,17 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
 
     override func deactivateServer(_ sender: Any!) {
         NSLog("InkCommons: input session deactivated")
+        endWritingSession()
+        super.deactivateServer(sender)
+    }
+
+    override func inputControllerWillClose() {
+        endWritingSession()
+        super.inputControllerWillClose()
+    }
+
+    private func endWritingSession() {
+        guard session.active else { return }
         InkFileOpenCoordinator.shared.detach(self)
         panel?.cancelAutomaticAdvance()
         panel?.cancelSettling()
@@ -166,7 +178,6 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         selectedStrokes = []; selectedStrokeGeneration = nil; pendingLassoStroke = nil; panel?.clearSelection()
         pending?.cancel(); isDrawing = false; session.deactivate(); invalidateCandidates()
         panel?.setFileTabs([], selected: nil); panel?.update(strokes: []); panel?.orderOut(nil)
-        super.deactivateServer(sender)
     }
 
     private func invalidateCandidates() {

@@ -71,6 +71,8 @@ desktop/macos/build.sh
 
 The build is an ad-hoc signed application under `desktop/macos/build/`. It does not install or select an input source. Run `desktop/macos/smoke.sh` for an additional network-dependent recognition test using generated ink; the fixture provenance is documented alongside the file.
 
+When updating a development build, save pending ink and select a regular keyboard layout before stopping InkCommons. Once the installed bundle is ready, run `open -g "$HOME/Library/Input Methods/InkCommons Handwriting.app"`, select InkCommons again and refocus a text field. Avoid the `-j` option, which launches the app hidden. Check that exactly one writing panel appears and that switching between two text fields retires the previous panel. A running process and a selected source alone do not verify visibility.
+
 For private testing with a trusted local reader, set `INKCOMMONS_RECOGNIZER_DIR` to a separate directory containing compatible `model.js`, `math.mjs`, `recognizer.mjs`, `math.wasm` and `recognizer.wasm` files before running the build or smoke test. These files are executable code. The build uses the repository worker and changes its model import to the local module. The reader can still download weights. Leave the variable unset for the public reader. Do not redistribute private builds.
 
 The engine and model are downloaded at startup from the public InkCommons demo and Hugging Face, as in the Android prototype. Ink is submitted to the recognizer inside WebKit, not intentionally sent to these servers; remote code and model versions are not pinned. The local HTTP listener binds only to loopback and serves fixed static files, never ink. This is not a security-audited or offline package.

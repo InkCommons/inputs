@@ -481,6 +481,21 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(preferences.windowFrame == nil)
         let withoutMemory = InkPanel(preferences: preferences)
         precondition(abs(withoutMemory.contentView!.bounds.width - 700) < 1)
+        // The previous IMK client may exit without first deactivating.
+        // Its delayed close must not release a newer controller's panel.
+        var retired = 0
+        panel.claimInput { retired += 1 }
+        panel.claimInput { retired += 1 }
+        precondition(retired == 0)
+        withoutMemory.claimInput { retired += 10 }
+        precondition(retired == 1)
+        panel.orderOut(nil)
+        panel.claimInput { retired += 100 }
+        precondition(retired == 11)
+        panel.orderOut(nil)
+        withoutMemory.claimInput {}
+        precondition(retired == 11)
+        withoutMemory.orderOut(nil)
         print("InkPanel controls and settings tests passed")
     }
 

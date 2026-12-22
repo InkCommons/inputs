@@ -746,7 +746,26 @@ final class InkPanel: NSPanel {
         demoPage.isHidden = true
     }
 
+    // An IMK client can disappear before its deactivation arrives. A new
+    // session always retires the previous writing sheet, even if the old
+    // input controller has already been released by the system.
+    private static weak var currentInputPanel: InkPanel?
+    private var onSuperseded: (() -> Void)?
+
+    func claimInput(onSuperseded: @escaping () -> Void) {
+        let previous = Self.currentInputPanel
+        Self.currentInputPanel = self
+        self.onSuperseded = onSuperseded
+        if let previous, previous !== self {
+            let retire = previous.onSuperseded
+            previous.orderOut(nil)
+            retire?()
+        }
+    }
+
     override func orderOut(_ sender: Any?) {
+        if Self.currentInputPanel === self { Self.currentInputPanel = nil }
+        onSuperseded = nil
         closeDemos()
         super.orderOut(sender)
     }
