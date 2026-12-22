@@ -93,9 +93,10 @@ struct InkSession {
     /// Keep gesture priority identical in the live sheet and the practice area.
     /// A nil result leaves the stroke available for ordinary writing.
     mutating func applyGesture(_ path: [[String: Double]], spacingArea: CGSize?,
-                               scratch: Bool, lasso: Bool) -> Gesture? {
+                               spacing: Set<InkEditingGestures.Spacing>, scratch: Bool, lasso: Bool) -> Gesture? {
         guard active && !sensitive, eraserSnapshot == nil else { return nil }
-        if let area = spacingArea, let edit = InkEditingGestures.spacing(path, ink: strokes),
+        if let area = spacingArea, !spacing.isEmpty,
+           let edit = InkEditingGestures.spacing(path, ink: strokes, enabled: spacing),
            moveSelection(indices: edit.indices, expectedGeneration: generation, dx: edit.dx, dy: 0,
                          width: Double(area.width) - 2, height: Double(area.height)) {
             return .shift(edit.indices, edit.dx)

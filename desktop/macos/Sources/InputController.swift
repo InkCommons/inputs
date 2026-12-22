@@ -40,8 +40,9 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.isDrawing = false
-            let area = self.preferences.spacingGesture ? self.panel?.paperSize : nil
-            switch self.session.applyGesture(stroke, spacingArea: area, scratch: self.preferences.scratchOutGesture,
+            switch self.session.applyGesture(stroke, spacingArea: self.panel?.paperSize,
+                                             spacing: self.preferences.spacingGestures,
+                                             scratch: self.preferences.scratchOutGesture,
                                              lasso: self.preferences.lassoGesture) {
             case .shift:
                 self.panel?.suppressNextAutomaticAdvance()

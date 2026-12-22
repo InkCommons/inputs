@@ -40,7 +40,7 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
             for stroke in original { page.append(stroke) }
             page.beginStroke()
             let action = page.applyGesture(demo.command, spacingArea: CGSize(width: 260, height: 100),
-                                           scratch: true, lasso: true)
+                                           spacing: Set(InkEditingGestures.Spacing.allCases), scratch: true, lasso: true)
             var expected = original
             switch example {
             case .insert, .space, .bridge:
@@ -130,27 +130,29 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(practice.example == .short)
         button("Replay").performClick(nil)
         button("Back to settings").performClick(nil)
-        precondition(practice.isHiddenOrHasHiddenAncestor && !preferences.spacingGesture)
+        precondition(practice.isHiddenOrHasHiddenAncestor && preferences.spacingGestures.isEmpty)
         button("Done").performClick(nil)
         let gestureMenu = panel.makeGestureMenu()
         guard let scratchSetting = gestureMenu.item(withTitle: "Scratch out ink"),
               let lassoSetting = gestureMenu.item(withTitle: "Circle ink to select") else { fatalError("No gesture settings") }
-        guard let spacing = gestureMenu.item(withTitle: "Spacing gestures") else { fatalError("Missing spacing option") }
-        precondition(spacing.state == .off)
         guard let preview = gestureMenu.items.last?.view as? GesturePracticeView else { fatalError("Missing gesture preview") }
         precondition(preview.hitTest(.zero) == nil)
         for example in [InkGestureExample.insert, .bridge, .space] {
+            guard let toggle = gestureMenu.item(withTitle: example.rawValue) else { fatalError(example.rawValue) }
+            precondition(toggle.state == .off)
+            gestureMenu.delegate?.menu?(gestureMenu, willHighlight: toggle)
+            precondition(preview.example == example)
             guard let item = gestureMenu.item(withTitle: example.rawValue + "…") else { fatalError(example.rawValue) }
             precondition(item.image?.isTemplate == true && item.isEnabled)
             gestureMenu.delegate?.menu?(gestureMenu, willHighlight: item)
             precondition(preview.example == example)
-            precondition(!preferences.spacingGesture && practice.isHiddenOrHasHiddenAncestor)
+            precondition(preferences.spacingGestures.isEmpty && practice.isHiddenOrHasHiddenAncestor)
             gestureMenu.delegate?.menuDidClose?(gestureMenu)
             precondition(!preview.isPlaying)
             button("⚙").performClick(nil)
             gestureMenu.performActionForItem(at: gestureMenu.index(of: item))
             precondition(!practice.isHiddenOrHasHiddenAncestor && practice.example == example)
-            precondition(!preferences.spacingGesture)
+            precondition(preferences.spacingGestures.isEmpty)
             button("Back to settings").performClick(nil)
             button("Done").performClick(nil)
         }
@@ -168,9 +170,23 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         gestureMenu.delegate?.menu?(gestureMenu, willHighlight: lassoSetting)
         precondition(preview.example == .loop)
         gestureMenu.delegate?.menuDidClose?(gestureMenu)
-        _ = panel.perform(spacing.action!, with: spacing)
-        precondition(InputPreferences(defaults: defaults).spacingGesture)
-        _ = panel.perform(spacing.action!, with: spacing)
+        // The former shared preference must never opt a writer into ↓.
+        defaults.set(true, forKey: "spacingGesture")
+        precondition(preferences.spacingGestures == [.insert, .bridge])
+        func toggleSpacing(_ title: String, from state: NSControl.StateValue) {
+            let menu = panel.makeGestureMenu()
+            guard let item = menu.item(withTitle: title) else { fatalError(title) }
+            precondition(item.state == state)
+            menu.performActionForItem(at: menu.index(of: item))
+        }
+        toggleSpacing("Add space", from: .off)
+        precondition(InputPreferences(defaults: defaults).spacingGestures == [.insert, .bridge, .space])
+        toggleSpacing("Make room", from: .on)
+        precondition(preferences.spacingGestures == [.bridge, .space])
+        toggleSpacing("Close gap", from: .on)
+        precondition(preferences.spacingGestures == [.space])
+        toggleSpacing("Add space", from: .on)
+        precondition(InputPreferences(defaults: defaults).spacingGestures.isEmpty)
         precondition(scratchSetting.state == .on && lassoSetting.state == .on)
         _ = panel.perform(scratchSetting.action!, with: scratchSetting)
         _ = panel.perform(lassoSetting.action!, with: lassoSetting)

@@ -990,14 +990,20 @@ final class InkPanel: NSPanel, NSMenuDelegate {
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.delegate = self
+        let spacing = preferences.spacingGestures
         for (title, key, enabled) in [("Scratch out ink", "scratch", preferences.scratchOutGesture),
                                       ("Circle ink to select", "lasso", preferences.lassoGesture),
-                                      ("Spacing gestures", "spacing", preferences.spacingGesture)] {
+                                      (InkGestureExample.insert.rawValue, "insert", spacing.contains(.insert)),
+                                      (InkGestureExample.bridge.rawValue, "bridge", spacing.contains(.bridge)),
+                                      (InkGestureExample.space.rawValue, "space", spacing.contains(.space))] {
             let item = NSMenuItem(title: title, action: #selector(gestureSettingPressed(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = key
             item.state = enabled ? .on : .off
-            if let example = previewExample(item) { item.image = InkGestureDemo(example)?.menuIcon }
+            if let example = previewExample(item) {
+                item.image = InkGestureDemo(example)?.menuIcon
+                item.toolTip = example == .space ? "Draw down to add space. Leave off for absolute values and norms." : example.hint
+            }
             menu.addItem(item)
         }
         menu.addItem(.separator())
@@ -1023,7 +1029,9 @@ final class InkPanel: NSPanel, NSMenuDelegate {
         switch item.representedObject as? String {
         case "scratch": return .short
         case "lasso": return .loop
-        case "spacing": return .insert
+        case "insert": return .insert
+        case "bridge": return .bridge
+        case "space": return .space
         default: return item.representedObject as? InkGestureExample
         }
     }
@@ -1051,9 +1059,10 @@ final class InkPanel: NSPanel, NSMenuDelegate {
     @objc private func gestureSettingPressed(_ sender: NSMenuItem) {
         switch sender.representedObject as? String {
         case "scratch": preferences.scratchOutGesture.toggle()
-        case "spacing": preferences.spacingGesture.toggle()
         case "lasso": preferences.lassoGesture.toggle()
-        default: break
+        case let key?:
+            if let gesture = InkEditingGestures.Spacing(rawValue: key) { preferences.toggleSpacingGesture(gesture) }
+        case nil: break
         }
     }
     @objc private func pastePressed(_ sender: EraserButton) {
