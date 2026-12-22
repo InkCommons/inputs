@@ -148,6 +148,25 @@ import AppKit
         canvas.mouseDown(with: mouse(.leftMouseDown))
         canvas.mouseUp(with: mouse(.leftMouseUp))
         precondition(begins == 1 && completed == 1)
+        var selectedRect: CGRect?
+        var cancellations = 0
+        panel.onSelection = { selectedRect = $0 }
+        panel.onSelectionCancelled = { cancellations += 1 }
+        let select = button("Select")
+        precondition(select.frame.minX > button("⌫").frame.maxX && select.frame.maxX < button("⚙").frame.minX)
+        select.performClick(nil)
+        func at(_ type: NSEvent.EventType, _ location: NSPoint) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: canvas.convert(location, to: nil), modifierFlags: [], timestamp: 0,
+                               windowNumber: panel.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1)!
+        }
+        canvas.mouseDown(with: at(.leftMouseDown, NSPoint(x: 90, y: 65)))
+        canvas.mouseDragged(with: at(.leftMouseDragged, NSPoint(x: 25, y: 8)))
+        canvas.mouseUp(with: at(.leftMouseUp, NSPoint(x: 20, y: 5)))
+        precondition(selectedRect == CGRect(x: 20, y: 5, width: 70, height: 60))
+        precondition(begins == 1 && completed == 1, "Selecting must never draw")
+        select.performClick(nil)
+        canvas.mouseDown(with: mouse(.leftMouseDown)); canvas.mouseUp(with: mouse(.leftMouseUp))
+        precondition(cancellations == 1 && begins == 2 && completed == 2, "Toggle selection off to resume writing")
         panel.resetSheet()
         panel.scheduleAutomaticAdvance(afterStrokeAt: visibleWidth * 0.82)
         button("Continue →").performClick(nil)

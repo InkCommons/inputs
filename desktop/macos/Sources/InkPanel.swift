@@ -96,6 +96,20 @@ private final class InkSettingsView: NSView {
 private final class InkCanvas: NSView {
     var onStrokeBegin: (() -> Void)?
     var onStroke: (([[String: Double]]) -> Void)?
+    var selectionEnabled = false
+    var onSelectionBegin: (() -> Void)?
+    var onSelection: ((CGRect) -> Void)?
+    var selectedIndices: Set<Int> = [] { didSet { needsDisplay = true } }
+    private var selectionStart: CGPoint?
+    private var selectionRect: CGRect? { didSet { needsDisplay = true } }
+
+    func clearSelection() {
+        selectionEnabled = false
+        selectionStart = nil
+        selectionRect = nil
+        selectedIndices = []
+    }
+
     var drawn: [[[String: Double]]] = [] { didSet { needsDisplay = true } }
     var paper = "lines" { didSet { geometry = nil; needsDisplay = true } }
     var guideSize: CGFloat = 30 { didSet { needsDisplay = true } }
@@ -103,7 +117,7 @@ private final class InkCanvas: NSView {
     var geometry: PaperGeometry? { didSet { needsDisplay = true } }
     private var current: [[String: Double]] = []
     private var rejectingGesture = false
-    var isDrawing: Bool { !current.isEmpty }
+    var isDrawing: Bool { !current.isEmpty || selectionStart != nil }
     var isSettling = false {
         didSet {
             setAccessibilityHelp(isSettling ? "Sheet moved; wait briefly before writing" : nil)
@@ -132,8 +146,9 @@ private final class InkCanvas: NSView {
             }
             guide.stroke()
         }
-        NSColor.white.setStroke(); NSColor.white.setFill()
-        for stroke in drawn + (current.isEmpty ? [] : [current]) {
+        for (index, stroke) in (drawn + (current.isEmpty ? [] : [current])).enumerated() {
+            let color = selectedIndices.contains(index) ? NSColor.controlAccentColor : NSColor.white
+            color.setStroke(); color.setFill()
             guard let first = stroke.first, let x = first["x"], let y = first["y"] else { continue }
             let path = NSBezierPath(); path.lineWidth = 3.5; path.lineCapStyle = .round; path.lineJoinStyle = .round
             path.move(to: NSPoint(x: x, y: y))
@@ -144,6 +159,10 @@ private final class InkCanvas: NSView {
             if stroke.count == 1 || stroke.allSatisfy({ $0["x"] == x && $0["y"] == y }) {
                 NSBezierPath(ovalIn: NSRect(x: x - 1.75, y: y - 1.75, width: 3.5, height: 3.5)).fill()
             }
+        }
+        if let rect = selectionRect {
+            NSColor.controlAccentColor.withAlphaComponent(0.18).setFill(); rect.fill()
+            NSColor.controlAccentColor.setStroke(); NSBezierPath(rect: rect).stroke()
         }
         if isSettling {
             let visible = visibleRect
@@ -161,14 +180,34 @@ private final class InkCanvas: NSView {
     }
     override func mouseDown(with event: NSEvent) {
         guard !isSettling else { rejectingGesture = true; return }
-        rejectingGesture = false; onStrokeBegin?(); current = [point(event)]; needsDisplay = true
+        rejectingGesture = false
+        if selectionEnabled {
+            let p = convert(event.locationInWindow, from: nil)
+            selectionStart = p
+            selectionRect = CGRect(origin: p, size: .zero)
+            selectedIndices = []
+            onSelectionBegin?()
+            return
+        }
+        onStrokeBegin?(); current = [point(event)]; needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
+        if let start = selectionStart {
+            let p = convert(event.locationInWindow, from: nil)
+            selectionRect = CGRect(x: start.x, y: start.y, width: p.x - start.x, height: p.y - start.y).standardized
+            return
+        }
         guard !rejectingGesture, !current.isEmpty else { return }
         current.append(point(event)); needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
         if rejectingGesture { rejectingGesture = false; return }
+        if selectionStart != nil {
+            mouseDragged(with: event)
+            selectionStart = nil
+            if let rect = selectionRect { onSelection?(rect) }
+            return
+        }
         guard !current.isEmpty else { return }
         current.append(point(event)); let stroke = current; current = []; onStroke?(stroke); needsDisplay = true
     }
@@ -179,6 +218,7 @@ final class InkPanel: NSPanel {
     private let preferences: InputPreferences
     private let canvas = InkCanvas(frame: NSRect(x: 0, y: 0, width: 1800, height: 196))
     private let scrollSheet = NSScrollView(frame: NSRect(x: 12, y: 58, width: 676, height: 200))
+    private var selectButton: NonActivatingButton?
     private let suggestions = NSStackView()
     private let suggestionScroll = NSScrollView(frame: NSRect(x: 12, y: 264, width: 676, height: 32))
     private let mathCandidates = MathCandidateRow(frame: NSRect(x: 12, y: 260, width: 676, height: 40))
@@ -216,6 +256,9 @@ final class InkPanel: NSPanel {
     var onClear: (() -> Void)?
     var onRecognize: (() -> Void)?
     var onSelect: ((String) -> Void)?
+    var onSelectionBegin: (() -> Void)?
+    var onSelection: ((CGRect) -> Void)?
+    var onSelectionCancelled: (() -> Void)?
     var onEditCandidate: ((String) -> Void)?
     var onSpace: (() -> Void)?
     var onBackspace: (() -> Void)?
@@ -237,6 +280,8 @@ final class InkPanel: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         canvas.paper = preferences.paper
         canvas.guideSize = CGFloat(preferences.guideSize)
+        canvas.onSelectionBegin = { [weak self] in self?.onSelectionBegin?() }
+        canvas.onSelection = { [weak self] rect in self?.onSelection?(rect) }
         canvas.onStrokeBegin = { [weak self] in self?.cancelAutomaticAdvance(); self?.onStrokeBegin?() }
         canvas.onStroke = { [weak self] stroke in
             guard let self else { return }
@@ -278,6 +323,11 @@ final class InkPanel: NSPanel {
         outputTypeMenu.target = self; outputTypeMenu.action = #selector(outputTypePressed)
         contentView?.addSubview(outputTypeMenu)
         _ = button("⌫", #selector(backspacePressed), NSRect(x: 498, y: 307, width: 46, height: 30), [.minXMargin, .minYMargin])
+        let select = button("Select", #selector(selectPressed), NSRect(x: 550, y: 307, width: 77, height: 30),
+                            [.minXMargin, .minYMargin], symbol: "rectangle.dashed")
+        select.setAccessibilityLabel("Select strokes")
+        select.toolTip = "Select strokes to correct. Choose again to resume writing."
+        selectButton = select as? NonActivatingButton
         _ = button("⚙", #selector(settingsPressed), NSRect(x: 633, y: 307, width: 55, height: 30), [.minXMargin, .minYMargin])
         _ = button("Clear ink", #selector(clearPressed), NSRect(x: 12, y: 14, width: 100, height: 32), [], symbol: "trash")
         _ = button("Undo stroke", #selector(undoPressed), NSRect(x: 116, y: 14, width: 132, height: 32), [], symbol: "arrow.uturn.backward")
@@ -514,6 +564,28 @@ final class InkPanel: NSPanel {
     }
     @objc private func backPressed() { moveSheet(-1) }
     @objc private func continuePressed() { moveSheet(1) }
+    @objc private func selectPressed() {
+        cancelAutomaticAdvance()
+        if canvas.selectionEnabled {
+            clearSelection()
+            onSelectionCancelled?()
+            return
+        }
+        canvas.selectionEnabled = true
+        selectButton?.recommended = true
+        selectButton?.setAccessibilityValue("On")
+        selectButton?.needsDisplay = true
+        showStatus("Drag around ink")
+    }
+    func highlightSelection(_ indices: [Int]) {
+        canvas.selectedIndices = Set(indices)
+    }
+    func clearSelection() {
+        canvas.clearSelection()
+        selectButton?.recommended = false
+        selectButton?.setAccessibilityValue("Off")
+        selectButton?.needsDisplay = true
+    }
     @objc private func undoPressed() { cancelAutomaticAdvance(); onUndo?() }
     @objc private func clearPressed() { cancelAutomaticAdvance(); onClear?() }
     @objc private func recognizePressed() { cancelAutomaticAdvance(); onRecognize?() }

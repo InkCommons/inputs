@@ -28,3 +28,7 @@ swiftc "$ROOT/Sources/SyntheticFormulaInk.swift" "$ROOT/Tests/SyntheticFormulaIn
 "$BINARY"
 swiftc -framework AppKit -framework WebKit -framework Network "$ROOT/Sources/AssetServer.swift" "$ROOT/Sources/PasteGenerator.swift" "$ROOT/Tests/PasteGeneratorTests.swift" -o "$BINARY"
 "$BINARY" "$ROOT/MathEditor"
+swiftc "$ROOT/Sources/InkSelection.swift" "$ROOT/Tests/InkSelectionTests.swift" -o "$BINARY"
+"$BINARY"
+swiftc "$ROOT/Sources/InkPastePlan.swift" "$ROOT/Tests/InkPastePlanTests.swift" -o "$BINARY"
+"$BINARY"

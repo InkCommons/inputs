@@ -67,6 +67,24 @@ struct InkSession {
         return true
     }
 
+    /// Replace an explicitly selected set atomically, retaining untouched strokes.
+    /// A recognition or generation result from an older page must never apply.
+    mutating func replaceSelection(indices: [Int], expectedGeneration: UInt64,
+                                   with replacement: [[[String: Double]]]) -> Bool {
+        guard active && !sensitive, generation == expectedGeneration,
+              !indices.isEmpty, Set(indices).count == indices.count,
+              indices.allSatisfy({ strokes.indices.contains($0) }), Self.validReplacement(replacement) else { return false }
+        let selected = Set(indices)
+        let kept = strokes.enumerated().filter { !selected.contains($0.offset) }.map { $0.element }
+        guard kept.reduce(0, { $0 + $1.count }) + replacement.reduce(0, { $0 + $1.count }) <= 100_000,
+              let first = indices.min() else { return false }
+        var result = kept
+        result.insert(contentsOf: replacement, at: first)
+        rememberSyntheticUndo(strokes)
+        strokes = result; generation &+= 1
+        return true
+    }
+
     private static func validReplacement(_ added: [[[String: Double]]]) -> Bool {
         !added.isEmpty && added.reduce(0, { $0 + $1.count }) <= 100_000 && added.allSatisfy { stroke in
             guard let first = stroke.first else { return false }
