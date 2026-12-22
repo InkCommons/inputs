@@ -68,3 +68,11 @@ for (const damage of [
   assert.equal(await standalone(damaged), null);
 }
 console.log('Standalone fractions require a complete graph and full stroke coverage');
+
+// A wide denominator can extend a little past a short bar. The synthetic
+// Cursive 1/2 in the website suite extends 15.4% past its left edge.
+const wide = [fraction[0], fraction[1], line([[23.8, 30], [65, 40]])];
+const single = {recognize: async () => ({candidates: [whole]})};
+assert.equal(await fractionFallback(wide, textReader, {}, single), '$\\frac{1}{1}$');
+assert.equal(await fractionFallback([strokes[0], ...wide], textReader, {}, single), null);
+assert.equal(await fractionFallback([...wide.slice(0, 2), line([[21, 30], [65, 40]])], textReader, {}, single), null);

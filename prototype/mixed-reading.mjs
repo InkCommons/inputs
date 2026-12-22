@@ -79,7 +79,10 @@ export async function fractionFallback(strokes, textReader, textOptions, mathRea
     }).sort((a, b) => b.width - a.width);
   if (!bars.length || (bars[1] && bars[1].width >= bars[0].width * 0.7)) return null;
   const bar = bars[0], left = [], math = [], right = [];
-  const overhang = bar.width * 0.15;
+  // Allow a wider glyph only for a standalone fraction. Its graph and
+  // full stroke coverage are checked below. Keep prose boundaries strict.
+  const standalone = boxes.every(b => b.right >= bar.left && b.left <= bar.right);
+  const overhang = bar.width * (standalone ? 0.20 : 0.15);
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
     if (b.right < bar.left) left.push(i);
@@ -89,7 +92,6 @@ export async function fractionFallback(strokes, textReader, textOptions, mathRea
     else return null; // A stroke crosses the boundary: do not guess.
   }
   if (!math.includes(bar.id)) return null;
-  const standalone = !left.length && !right.length;
   const readText = async ids => {
     if (!ids.length) return '';
     const result = await textReader.recognize(ids.map(i => strokes[i]), { ...textOptions, outputType: 'text' });
