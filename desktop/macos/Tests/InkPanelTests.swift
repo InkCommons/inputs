@@ -137,6 +137,37 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
               let lassoSetting = gestureMenu.item(withTitle: "Circle ink to select") else { fatalError("No gesture settings") }
         guard let spacing = gestureMenu.item(withTitle: "Spacing gestures") else { fatalError("Missing spacing option") }
         precondition(spacing.state == .off)
+        guard let preview = gestureMenu.items.last?.view as? GesturePracticeView else { fatalError("Missing gesture preview") }
+        precondition(preview.hitTest(.zero) == nil)
+        for example in [InkGestureExample.insert, .bridge, .space] {
+            guard let item = gestureMenu.item(withTitle: example.rawValue + "…") else { fatalError(example.rawValue) }
+            precondition(item.image?.isTemplate == true && item.isEnabled)
+            gestureMenu.delegate?.menu?(gestureMenu, willHighlight: item)
+            precondition(preview.example == example)
+            precondition(!preferences.spacingGesture && practice.isHiddenOrHasHiddenAncestor)
+            gestureMenu.delegate?.menuDidClose?(gestureMenu)
+            precondition(!preview.isPlaying)
+            button("⚙").performClick(nil)
+            gestureMenu.performActionForItem(at: gestureMenu.index(of: item))
+            precondition(!practice.isHiddenOrHasHiddenAncestor && practice.example == example)
+            precondition(!preferences.spacingGesture)
+            button("Back to settings").performClick(nil)
+            button("Done").performClick(nil)
+        }
+        // An ordinary default-mode timer would freeze while the menu tracks.
+        preview.show(.bridge, replay: true)
+        precondition(preview.isPlaying)
+        let deadline = Date(timeIntervalSinceNow: 3)
+        while preview.isPlaying && Date() < deadline {
+            if !RunLoop.current.run(mode: .eventTracking, before: deadline) { break }
+        }
+        precondition(!preview.isPlaying, "Menu preview must finish during event tracking")
+        precondition(scratchSetting.image != nil && lassoSetting.image != nil)
+        gestureMenu.delegate?.menu?(gestureMenu, willHighlight: scratchSetting)
+        precondition(preview.example == .short)
+        gestureMenu.delegate?.menu?(gestureMenu, willHighlight: lassoSetting)
+        precondition(preview.example == .loop)
+        gestureMenu.delegate?.menuDidClose?(gestureMenu)
         _ = panel.perform(spacing.action!, with: spacing)
         precondition(InputPreferences(defaults: defaults).spacingGesture)
         _ = panel.perform(spacing.action!, with: spacing)

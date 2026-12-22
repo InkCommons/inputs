@@ -65,6 +65,36 @@ struct InkGestureDemo {
         command = path
     }
 
+    /// Draw the same command that the practice view replays. The only
+    /// directional spacing gesture gets an arrowhead at its final sample.
+    var menuIcon: NSImage {
+        let points = command.map { CGPoint(x: $0["x"]!, y: $0["y"]!) }
+        let bounds = points.reduce(CGRect.null) { $0.union(CGRect(origin: $1, size: .zero)) }
+        let factor = 16 / max(1, bounds.width, bounds.height)
+        let image = NSImage(size: NSSize(width: 20, height: 20), flipped: true) { [example] rect in
+            let line = NSBezierPath()
+            line.lineWidth = 1.8
+            line.lineJoinStyle = .round
+            line.lineCapStyle = .round
+            for (i, p) in points.enumerated() {
+                let next = CGPoint(x: rect.midX + (p.x - bounds.midX) * factor,
+                                   y: rect.midY + (p.y - bounds.midY) * factor)
+                if i == 0 { line.move(to: next) } else { line.line(to: next) }
+            }
+            if example == .space {
+                let tip = line.currentPoint
+                line.line(to: CGPoint(x: tip.x - 4, y: tip.y - 5))
+                line.move(to: tip)
+                line.line(to: CGPoint(x: tip.x + 4, y: tip.y - 5))
+            }
+            NSColor.black.setStroke()
+            line.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+
     func outcome(_ path: Stroke) -> [Stroke]? {
         var page = InkSession()
         page.activate()
@@ -93,6 +123,9 @@ final class GesturePracticeView: NSView {
     var onMessage: ((String) -> Void)?
     private var demo: InkGestureDemo?
     var example: InkGestureExample? { demo?.example }
+    var previewOnly = false
+    override func hitTest(_ point: NSPoint) -> NSView? { previewOnly ? nil : super.hitTest(point) }
+    var isPlaying: Bool { timer?.isValid == true }
     private var timer: Timer?
     private var path: InkGestureDemo.Stroke = []
     private var result: [InkGestureDemo.Stroke]?
@@ -109,7 +142,7 @@ final class GesturePracticeView: NSView {
         needsDisplay = true
     }
 
-    func show(_ item: InkGestureExample, replay: Bool = false) {
+    func show(_ item: InkGestureExample, replay: Bool = false, animate: Bool = true) {
         stop()
         demo = InkGestureDemo(item)
         guard let demo, let start = demo.command.first?["t"], let end = demo.command.last?["t"] else {
@@ -117,12 +150,12 @@ final class GesturePracticeView: NSView {
             return
         }
         onMessage?(item.hint)
-        if !replay && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if !animate || (!replay && NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) {
             path = demo.command
             return
         }
         let began = ProcessInfo.processInfo.systemUptime
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
+        let playback = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] timer in
             guard let self, self.timer === timer, !self.isHiddenOrHasHiddenAncestor else {
                 timer.invalidate()
                 return
@@ -143,6 +176,9 @@ final class GesturePracticeView: NSView {
             }
             self.needsDisplay = true
         }
+        timer = playback
+        // Menus run a nested event-tracking loop.
+        RunLoop.main.add(playback, forMode: previewOnly ? .common : .default)
     }
 
     private func append(_ event: NSEvent) {
