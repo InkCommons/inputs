@@ -384,11 +384,11 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
         held.mouseUp(with: candidateEvent(.leftMouseUp, start.x))
         precondition(edited == "x-1" && selected == nil, "A hold must edit the chosen selection reading")
-        var move: CGPoint?
+        var move: CGAffineTransform?
         var moves = 0, menus = 0
         panel.makeSelectionMenu = { menus += 1; return nil }
-        panel.onSelectionMoveBegin = { moves += 1; return true }
-        panel.onSelectionMoveEnd = { x, y in move = CGPoint(x: x, y: y) }
+        panel.onSelectionDragBegin = { moves += 1; return true }
+        panel.onSelectionDragEnd = { move = $0 }
         func at(_ type: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, clicks: Int = 1, time: Double = 0) -> NSEvent {
             let location = canvas.convert(NSPoint(x: x, y: y), to: nil)
             return NSEvent.mouseEvent(with: type, location: location, modifierFlags: [], timestamp: time,
@@ -410,7 +410,17 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         canvas.mouseDragged(with: at(.leftMouseDragged, 50, 40))
         canvas.mouseUp(with: at(.leftMouseUp, 50, 40, clicks: 2))
         precondition(menus == 2 && moves == 1, "A drag takes precedence over a double click")
-        precondition(move == CGPoint(x: 20, y: 10) && completed == 3, "Dragging selected ink must not create a stroke")
+        precondition(move == CGAffineTransform(translationX: 20, y: 10) && completed == 3, "Dragging selected ink must not create a stroke")
+        canvas.mouseDown(with: at(.leftMouseDown, 100, 70))
+        canvas.mouseDragged(with: at(.leftMouseDragged, 140, 95))
+        precondition(moves == 2 && move?.a == 1, "Preview only until pen-up")
+        canvas.mouseUp(with: at(.leftMouseUp, 180, 120))
+        precondition(move == CGAffineTransform(a: 2, b: 0, c: 0, d: 2, tx: -20, ty: -20))
+        precondition(menus == 2 && completed == 3)
+        canvas.mouseDown(with: at(.leftMouseDown, 20, 20))
+        canvas.mouseDragged(with: at(.leftMouseDragged, 5, 5))
+        canvas.mouseUp(with: at(.leftMouseUp, 20, 20))
+        precondition(move == .identity && moves == 3, "Returning to the handle cancels the resize")
         var deletedSelection = 0
         panel.onEraseSelection = { deletedSelection += 1; return true }
         preferences.eraserOneShot = false
@@ -442,7 +452,7 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(dismissals == 2 && panel.activePointerMode == .pen)
         canvas.mouseDragged(with: at(.leftMouseDragged, 60, 45))
         canvas.mouseUp(with: at(.leftMouseUp, 40, 45))
-        precondition(begins == beforeDismiss && completed == 4 && selectionCount == 1 && moves == 1 && menus == 2)
+        precondition(begins == beforeDismiss && completed == 4 && selectionCount == 1 && moves == 3 && menus == 2)
         canvas.mouseDown(with: at(.leftMouseDown, 40, 45))
         canvas.mouseUp(with: at(.leftMouseUp, 65, 45))
         precondition(begins == beforeDismiss + 1 && completed == 5 && dismissals == 2,

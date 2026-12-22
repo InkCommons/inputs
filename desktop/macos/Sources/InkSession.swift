@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// The target identity is deliberately opaque; the platform adapter owns it.
 /// A recognition result can only be committed to the session that requested it.
@@ -232,19 +233,30 @@ struct InkSession {
     /// channels and the order of every stroke.
     mutating func moveSelection(indices: [Int], expectedGeneration: UInt64,
                                 dx: Double, dy: Double, width: Double, height: Double) -> Bool {
+        transformSelection(indices: indices, expectedGeneration: expectedGeneration,
+                           by: CGAffineTransform(translationX: dx, y: dy), width: width, height: height)
+    }
+
+    /// Commit the same uniform scale or translation used for the live preview.
+    mutating func transformSelection(indices: [Int], expectedGeneration: UInt64,
+                                     by transform: CGAffineTransform, width: Double, height: Double) -> Bool {
         guard active && !sensitive, eraserSnapshot == nil, generation == expectedGeneration,
               !indices.isEmpty, Set(indices).count == indices.count, indices.allSatisfy({ strokes.indices.contains($0) }),
-              dx.isFinite, dy.isFinite, width.isFinite, height.isFinite, width > 0, height > 0,
-              hypot(dx, dy) >= 1 else { return false }
+              width.isFinite, height.isFinite, width > 0, height > 0,
+              transform.a.isFinite, transform.a > 0, transform.a == transform.d,
+              transform.b == 0, transform.c == 0, transform.tx.isFinite, transform.ty.isFinite,
+              transform.a != 1 || hypot(transform.tx, transform.ty) >= 1 else { return false }
         var moved = strokes
         for i in indices {
             for j in moved[i].indices {
                 guard let x = moved[i][j]["x"], let y = moved[i][j]["y"], x.isFinite, y.isFinite else { return false }
-                let newX = x + dx, newY = y + dy
+                let point = CGPoint(x: x, y: y).applying(transform)
+                let newX = Double(point.x), newY = Double(point.y)
                 guard newX.isFinite, newY.isFinite, (0...width).contains(newX), (0...height).contains(newY) else { return false }
                 moved[i][j]["x"] = newX; moved[i][j]["y"] = newY
             }
         }
+        guard moved != strokes else { return false }
         rememberSyntheticUndo(strokes)
         strokes = moved; generation &+= 1
         return true

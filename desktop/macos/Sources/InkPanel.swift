@@ -144,8 +144,8 @@ private final class InkCanvas: NSView {
     var onEraseBegin: (() -> Void)?
     var onEraseEnd: (() -> Void)?
     var onSelection: ((CGRect) -> Void)?
-    var onSelectionMoveBegin: (() -> Bool)?
-    var onSelectionMoveEnd: ((CGFloat, CGFloat) -> Void)?
+    var onSelectionDragBegin: (() -> Bool)?
+    var onSelectionDragEnd: ((CGAffineTransform) -> Void)?
     var canAcceptDrop: (() -> Bool)?
     var onDrop: ((NSPasteboard, NSPoint) -> Bool)?
     private var dragTarget = false { didSet { needsDisplay = true } }
@@ -157,10 +157,10 @@ private final class InkCanvas: NSView {
     var onSelectionActions: ((CGPoint) -> Void)?
     var onDismissSelection: (() -> Void)?
     private var lastSelectionTap: (point: CGPoint, time: TimeInterval)?
-    private var movingSelection = false
+    private var draggingSelection = false
     private var selectionStart: CGPoint?
-    private var selectionMoveStart: CGPoint?
-    private var selectionMoveOffset = CGSize.zero
+    private var selectionDrag: InkSelection.Drag?
+    private var previewTransform = CGAffineTransform.identity
     private var erasePoint: NSPoint?
     var drawn: [[[String: Double]]] = [] { didSet { needsDisplay = true } }
     var paper = "lines" { didSet { geometry = nil; needsDisplay = true } }
@@ -169,7 +169,7 @@ private final class InkCanvas: NSView {
     var geometry: PaperGeometry? { didSet { needsDisplay = true } }
     private var current: [[String: Double]] = []
     private var rejectingGesture = false
-    var isDrawing: Bool { !current.isEmpty || erasePoint != nil || selectionStart != nil || selectionMoveStart != nil }
+    var isDrawing: Bool { !current.isEmpty || erasePoint != nil || selectionStart != nil || selectionDrag != nil }
     var isSettling = false {
         didSet {
             setAccessibilityHelp(isSettling ? "Sheet moved; wait briefly before writing" : nil)
@@ -180,8 +180,8 @@ private final class InkCanvas: NSView {
     override var acceptsFirstResponder: Bool { false }
     func clearSelectionState() {
         selectionEnabled = false; selectionRect = nil; selectedStrokeIndices = []
-        selectionStart = nil; selectionMoveStart = nil; selectionMoveOffset = .zero
-        movingSelection = false
+        selectionStart = nil; selectionDrag = nil; previewTransform = .identity
+        draggingSelection = false
         needsDisplay = true
     }
     override func resetCursorRects() {
@@ -233,22 +233,30 @@ private final class InkCanvas: NSView {
         NSColor.white.setStroke(); NSColor.white.setFill()
         for (index, stroke) in (drawn + (current.isEmpty ? [] : [current])).enumerated() {
             guard let first = stroke.first, let x = first["x"], let y = first["y"] else { continue }
-            let dx = selectedStrokeIndices.contains(index) ? Double(selectionMoveOffset.width) : 0
-            let dy = selectedStrokeIndices.contains(index) ? Double(selectionMoveOffset.height) : 0
+            let transform = selectedStrokeIndices.contains(index) ? previewTransform : .identity
+            let origin = CGPoint(x: x, y: y).applying(transform)
             let path = NSBezierPath(); path.lineWidth = 3.5; path.lineCapStyle = .round; path.lineJoinStyle = .round
-            path.move(to: NSPoint(x: x + dx, y: y + dy))
+            path.move(to: origin)
             for point in stroke.dropFirst() {
-                if let x = point["x"], let y = point["y"] { path.line(to: NSPoint(x: x + dx, y: y + dy)) }
+                if let x = point["x"], let y = point["y"] { path.line(to: CGPoint(x: x, y: y).applying(transform)) }
             }
             path.stroke()
             if stroke.count == 1 || stroke.allSatisfy({ $0["x"] == x && $0["y"] == y }) {
-                NSBezierPath(ovalIn: NSRect(x: x + dx - 1.75, y: y + dy - 1.75, width: 3.5, height: 3.5)).fill()
+                NSBezierPath(ovalIn: NSRect(x: origin.x - 1.75, y: origin.y - 1.75, width: 3.5, height: 3.5)).fill()
             }
         }
         if let original = selectionRect {
-            let rect = original.offsetBy(dx: selectionMoveOffset.width, dy: selectionMoveOffset.height)
+            let rect = original.applying(previewTransform)
             NSColor.controlAccentColor.withAlphaComponent(0.18).setFill(); rect.fill()
             NSColor.controlAccentColor.setStroke(); NSBezierPath(rect: rect).stroke()
+            if !selectedStrokeIndices.isEmpty {
+                NSColor.controlAccentColor.setFill()
+                NSColor.white.setStroke()
+                for corner in InkSelection.corners(of: rect) {
+                    let handle = NSBezierPath(ovalIn: CGRect(x: corner.x - 5, y: corner.y - 5, width: 10, height: 10))
+                    handle.fill(); handle.stroke()
+                }
+            }
         }
         if isSettling {
             let visible = visibleRect
@@ -273,13 +281,14 @@ private final class InkCanvas: NSView {
         let location = convert(event.locationInWindow, from: nil)
         // Starting a move invalidates the readings. Wait for a real drag.
         if !eraserEnabled, let rect = selectionRect, !selectedStrokeIndices.isEmpty {
-            guard rect.contains(location) else {
+            let drag = InkSelection.Drag(start: location, rect: rect)
+            guard drag.hitsSelection else {
                 // Consume this entire contact before either the pen or Select can start.
                 rejectingGesture = true
                 onDismissSelection?()
                 return
             }
-            selectionMoveStart = location; selectionMoveOffset = .zero; return
+            selectionDrag = drag; previewTransform = .identity; return
         }
         lastSelectionTap = nil
         if selectionEnabled {
@@ -295,15 +304,16 @@ private final class InkCanvas: NSView {
         current = [point(event)]; needsDisplay = true
     }
     override func mouseDragged(with event: NSEvent) {
-        if let start = selectionMoveStart {
+        if let drag = selectionDrag {
+            let start = drag.start
             let p = convert(event.locationInWindow, from: nil)
-            if !movingSelection {
+            if !draggingSelection {
                 guard hypot(p.x - start.x, p.y - start.y) >= 4 else { return }
                 lastSelectionTap = nil
-                guard onSelectionMoveBegin?() == true else { selectionMoveStart = nil; return }
-                movingSelection = true
+                guard onSelectionDragBegin?() == true else { selectionDrag = nil; return }
+                draggingSelection = true
             }
-            selectionMoveOffset = CGSize(width: p.x - start.x, height: p.y - start.y); needsDisplay = true; return
+            previewTransform = drag.transform(to: p); needsDisplay = true; return
         }
         if let start = selectionStart {
             let p = convert(event.locationInWindow, from: nil)
@@ -322,11 +332,11 @@ private final class InkCanvas: NSView {
         current.append(point(event)); needsDisplay = true
     }
     override func mouseUp(with event: NSEvent) {
-        if selectionMoveStart != nil {
+        if selectionDrag != nil {
             mouseDragged(with: event)
-            guard let start = selectionMoveStart else { return }
-            selectionMoveStart = nil
-            if !movingSelection {
+            guard let start = selectionDrag?.start else { return }
+            selectionDrag = nil
+            if !draggingSelection {
                 // Some tablet drivers report two individual clicks.
                 let doubleTap = lastSelectionTap.map {
                     let elapsed = event.timestamp - $0.time
@@ -339,9 +349,9 @@ private final class InkCanvas: NSView {
                 } else { lastSelectionTap = (start, event.timestamp) }
                 return
             }
-            movingSelection = false
-            let offset = selectionMoveOffset; selectionMoveOffset = .zero; needsDisplay = true
-            onSelectionMoveEnd?(offset.width, offset.height); return
+            draggingSelection = false
+            let transform = previewTransform; previewTransform = .identity; needsDisplay = true
+            onSelectionDragEnd?(transform); return
         }
         if selectionStart != nil {
             mouseDragged(with: event); selectionStart = nil
@@ -434,8 +444,8 @@ final class InkPanel: NSPanel, NSMenuDelegate {
     var onSelectionCancelled: (() -> Void)?
     var onEraseSelection: (() -> Bool)?
     var makeSelectionMenu: (() -> NSMenu?)?
-    var onSelectionMoveBegin: (() -> Bool)?
-    var onSelectionMoveEnd: ((CGFloat, CGFloat) -> Void)?
+    var onSelectionDragBegin: (() -> Bool)?
+    var onSelectionDragEnd: ((CGAffineTransform) -> Void)?
 
     init(preferences: InputPreferences = InputPreferences()) {
         self.preferences = preferences
@@ -458,8 +468,8 @@ final class InkPanel: NSPanel, NSMenuDelegate {
             guard let self, let menu = self.makeSelectionMenu?() else { return }
             menu.popUp(positioning: nil, at: point, in: self.canvas)
         }
-        canvas.onSelectionMoveBegin = { [weak self] in self?.onSelectionMoveBegin?() ?? false }
-        canvas.onSelectionMoveEnd = { [weak self] x, y in self?.onSelectionMoveEnd?(x, y) }
+        canvas.onSelectionDragBegin = { [weak self] in self?.onSelectionDragBegin?() ?? false }
+        canvas.onSelectionDragEnd = { [weak self] transform in self?.onSelectionDragEnd?(transform) }
         canvas.onStrokeBegin = { [weak self] in self?.cancelAutomaticAdvance(); self?.onStrokeBegin?() }
         canvas.onErase = { [weak self] x, y in self?.onErase?(x, y) }
         canvas.onEraseBegin = { [weak self] in self?.onEraseBegin?() }
@@ -776,7 +786,7 @@ final class InkPanel: NSPanel, NSMenuDelegate {
     }
     func suppressNextAutomaticAdvance() { suppressAdvanceOnce = true }
     func showGestureSelection(_ rect: CGRect, indices: [Int]) { canvas.selectionRect = rect; canvas.selectedStrokeIndices = Set(indices) }
-    func moveSelectionOutline(dx: CGFloat, dy: CGFloat) { canvas.selectionRect = canvas.selectionRect?.offsetBy(dx: dx, dy: dy) }
+    func transformSelectionOutline(by transform: CGAffineTransform) { canvas.selectionRect = canvas.selectionRect?.applying(transform) }
     func showStatus(_ message: String) { status.stringValue = message }
     func showCandidates(_ candidates: [String], mathmls: [String: String] = [:], formulaMode: Bool = false) {
         displayedCandidates = candidates; displayedMathML = mathmls; displayedFormulaMode = formulaMode; candidatesStale = false
