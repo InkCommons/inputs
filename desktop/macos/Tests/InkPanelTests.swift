@@ -20,6 +20,54 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
 }
 
 @main struct InkPanelTests {
+    // These are the timed InkML files played in Gesture demos. Test both
+    // the original channels and the same ink with per-point pressure.
+    static func verifyDemo(_ example: InkGestureExample) {
+        guard let demo = InkGestureDemo(example) else { fatalError("Invalid demo fixture") }
+        precondition(demo.ink.count == 5 && demo.command.allSatisfy { $0["t"] != nil })
+        precondition(!demo.matches([["x": 0, "y": 0]]))
+        for withPressure in [false, true] {
+            var original = demo.ink
+            if withPressure {
+                for i in original.indices {
+                    for j in original[i].indices {
+                        original[i][j]["pressure"] = Double(j + 1) / 10
+                    }
+                }
+            }
+            var page = InkSession()
+            page.activate()
+            for stroke in original { page.append(stroke) }
+            page.beginStroke()
+            let action = page.applyGesture(demo.command, spacingArea: CGSize(width: 260, height: 100),
+                                           scratch: true, lasso: true)
+            var expected = original
+            switch example {
+            case .insert, .space, .bridge:
+                let dx: Double = example == .insert ? 40 : example == .space ? 24 : -39
+                precondition(action == .shift([2, 3, 4], dx), example.rawValue)
+                for i in 2...4 {
+                    for j in expected[i].indices { expected[i][j]["x"]! += dx }
+                }
+            case .short, .slanted, .vertical:
+                precondition(action == .erase, example.rawValue)
+                expected.removeFirst(2)
+            case .loop:
+                precondition(action == .select([0, 1]) && page.strokes == original)
+                precondition(page.deleteSelection(indices: [0, 1], expectedGeneration: page.generation))
+                expected.removeFirst(2)
+            }
+            if !withPressure {
+                precondition(demo.outcome(demo.command) == (example == .loop ? original : expected), example.rawValue)
+            }
+            precondition(page.strokes == expected, example.rawValue)
+            page.undo()
+            precondition(page.strokes == original, example.rawValue)
+            page.redo()
+            precondition(page.strokes == expected, example.rawValue)
+        }
+    }
+
     static func main() {
         _ = NSApplication.shared
         let suite = "org.inkcommons.inputs.panel-test.\(UUID().uuidString)"
@@ -47,6 +95,43 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
             }
             return item
         }
+        precondition(descendants(content).compactMap { $0 as? NSPopUpButton }.contains { $0.itemTitles.contains("Grid") })
+        InkGestureExample.allCases.forEach(verifyDemo)
+        button("⚙").performClick(nil)
+        button("Gesture demos…").performClick(nil)
+        guard let practice = descendants(content).compactMap({ $0 as? GesturePracticeView }).first else { fatalError("Missing practice surface") }
+        precondition(!practice.isHiddenOrHasHiddenAncestor && practice.example == .insert)
+        // Replay the exact demo coordinates as local view events. Do not
+        // send events to the window server or to the user's input client.
+        for item in InkGestureExample.allCases {
+            button(item.rawValue).performClick(nil)
+            guard let demo = InkGestureDemo(item) else { fatalError(item.rawValue) }
+            let scale = min(practice.bounds.width / 260, practice.bounds.height / 100)
+            for (index, point) in demo.command.enumerated() {
+                let position = CGPoint(x: practice.bounds.midX + (point["x"]! - 123) * scale,
+                                       y: practice.bounds.midY + (point["y"]! - 45) * scale)
+                let type: NSEvent.EventType = index == 0 ? .leftMouseDown :
+                    (index == demo.command.count - 1 ? .leftMouseUp : .leftMouseDragged)
+                let event = NSEvent.mouseEvent(with: type, location: practice.convert(position, to: nil),
+                                               modifierFlags: [], timestamp: point["t"]! / 1000,
+                                               windowNumber: panel.windowNumber, context: nil,
+                                               eventNumber: index, clickCount: 1, pressure: 0.5)!
+                switch type {
+                case .leftMouseDown: practice.mouseDown(with: event)
+                case .leftMouseUp: practice.mouseUp(with: event)
+                default: practice.mouseDragged(with: event)
+                }
+            }
+            precondition(descendants(content).compactMap { $0 as? NSTextField }.contains {
+                $0.stringValue.hasPrefix("Gesture recognized.")
+            }, item.rawValue)
+        }
+        button("Short scratch").performClick(nil)
+        precondition(practice.example == .short)
+        button("Replay").performClick(nil)
+        button("Back to settings").performClick(nil)
+        precondition(practice.isHiddenOrHasHiddenAncestor && !preferences.spacingGesture)
+        button("Done").performClick(nil)
         let gestureMenu = panel.makeGestureMenu()
         guard let scratchSetting = gestureMenu.item(withTitle: "Scratch out ink"),
               let lassoSetting = gestureMenu.item(withTitle: "Circle ink to select") else { fatalError("No gesture settings") }
@@ -421,6 +506,21 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(preferences.windowFrame == nil)
         let withoutMemory = InkPanel(preferences: preferences)
         precondition(abs(withoutMemory.contentView!.bounds.width - 700) < 1)
+        // The previous IMK client may exit without first deactivating.
+        // Its delayed close must not release a newer controller's panel.
+        var retired = 0
+        panel.claimInput { retired += 1 }
+        panel.claimInput { retired += 1 }
+        precondition(retired == 0)
+        withoutMemory.claimInput { retired += 10 }
+        precondition(retired == 1)
+        panel.orderOut(nil)
+        panel.claimInput { retired += 100 }
+        precondition(retired == 11)
+        panel.orderOut(nil)
+        withoutMemory.claimInput {}
+        precondition(retired == 11)
+        withoutMemory.orderOut(nil)
         print("InkPanel controls and settings tests passed")
     }
 

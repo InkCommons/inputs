@@ -29,6 +29,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         session.activate()
         let panel = self.panel ?? InkPanel(preferences: preferences)
         self.panel = panel
+        panel.claimInput { [weak self] in self?.endWritingSession() }
         selectedStrokes = []; selectedStrokeGeneration = nil; pendingLassoStroke = nil
         isDrawing = false; panel.clearSelection(); invalidateCandidates()
         panel.onStrokeBegin = { [weak self] in
@@ -39,35 +40,33 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onStroke = { [weak self] stroke in
             guard let self else { return }
             self.isDrawing = false
-            if self.preferences.spacingGesture, let size = self.panel?.paperSize,
-               self.session.applySpacing(stroke, width: Double(size.width), height: Double(size.height)) {
+            let area = self.preferences.spacingGesture ? self.panel?.paperSize : nil
+            switch self.session.applyGesture(stroke, spacingArea: area, scratch: self.preferences.scratchOutGesture,
+                                             lasso: self.preferences.lassoGesture) {
+            case .shift:
                 self.panel?.suppressNextAutomaticAdvance()
                 self.markCandidatesStale()
                 self.panel?.update(strokes: self.session.strokes)
                 self.panel?.showStatus("Spacing changed. Undo restores the previous position.")
                 self.scheduleRecognition(); return
-            }
-            if self.preferences.scratchOutGesture && self.session.applyScratchOut(stroke) {
+            case .erase:
                 self.panel?.suppressNextAutomaticAdvance()
                 if self.session.strokes.isEmpty { self.invalidateCandidates() } else { self.markCandidatesStale() }
                 self.panel?.update(strokes: self.session.strokes)
                 self.panel?.showStatus("Scratch-out erased ink. Undo restores it.")
                 self.scheduleRecognition(); return
-            }
-            if self.preferences.lassoGesture {
-                let selected = InkEditingGestures.lassoSelection(stroke, ink: self.session.strokes)
-                if !selected.isEmpty {
-                    let xs = stroke.compactMap { $0["x"] }, ys = stroke.compactMap { $0["y"] }
-                    if let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() {
-                        self.selectedStrokes = selected; self.selectedStrokeGeneration = self.session.generation
-                        self.pendingLassoStroke = stroke
-                        self.panel?.suppressNextAutomaticAdvance()
-                        self.panel?.showGestureSelection(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), indices: selected)
-                        self.invalidateCandidates()
-                        self.panel?.showStatus("Drag selection, choose a reading or Eraser; Undo keeps the loop.")
-                        self.recognize(); return
-                    }
+            case .select(let selected):
+                let xs = stroke.compactMap { $0["x"] }, ys = stroke.compactMap { $0["y"] }
+                if let minX = xs.min(), let maxX = xs.max(), let minY = ys.min(), let maxY = ys.max() {
+                    self.selectedStrokes = selected; self.selectedStrokeGeneration = self.session.generation
+                    self.pendingLassoStroke = stroke
+                    self.panel?.suppressNextAutomaticAdvance()
+                    self.panel?.showGestureSelection(CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY), indices: selected)
+                    self.invalidateCandidates()
+                    self.panel?.showStatus("Drag selection, choose a reading or Eraser; Undo keeps the loop.")
+                    self.recognize(); return
                 }
+            case nil: break
             }
             self.session.append(stroke)
             self.markCandidatesStale()
@@ -161,6 +160,17 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
 
     override func deactivateServer(_ sender: Any!) {
         NSLog("InkCommons: input session deactivated")
+        endWritingSession()
+        super.deactivateServer(sender)
+    }
+
+    override func inputControllerWillClose() {
+        endWritingSession()
+        super.inputControllerWillClose()
+    }
+
+    private func endWritingSession() {
+        guard session.active else { return }
         InkFileOpenCoordinator.shared.detach(self)
         panel?.cancelAutomaticAdvance()
         panel?.cancelSettling()
@@ -168,7 +178,6 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         selectedStrokes = []; selectedStrokeGeneration = nil; pendingLassoStroke = nil; panel?.clearSelection()
         pending?.cancel(); isDrawing = false; session.deactivate(); invalidateCandidates()
         panel?.setFileTabs([], selected: nil); panel?.update(strokes: []); panel?.orderOut(nil)
-        super.deactivateServer(sender)
     }
 
     private func invalidateCandidates() {

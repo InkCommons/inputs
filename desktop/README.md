@@ -42,11 +42,15 @@ For a formula, the selection menu can also open a **Square root**, **Fraction**,
 
 **Editing gestures on macOS**
 
-Use the pen with **Gestures…** enabled. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop, or to try the spacing gestures.
+Open **Settings → Gesture demos…** for seven offline InkML examples. Select one to watch the orange pen. Choose **Replay** to repeat the animation or draw directly on the practice surface. Every attempt starts from the same synthetic ink. The practice surface uses a temporary session and leaves your sheet, history and gesture preferences alone. With Reduce Motion, press **Replay** to start.
+
+The panel tests replay each demo through the writing sheet’s gesture handler, first with the original InkML channels and again with synthetic pressure. They check the affected strokes and coordinates, then undo and redo the edit. For the loop they check the selection before deleting it.
+
+Enable individual gestures under **Settings → Gestures…** to use them on the writing sheet. [Play the synthetic InkML examples](https://inkcommons.github.io/inputs/#gestures) to see a short scratch, an oblique zigzag, a vertical scratch and a selection loop, or to try the spacing gestures.
 
 - **Scratch out ink** — cross the target three times in a narrow band without lifting the pen. For a wider zigzag, use five or more passes. Horizontal, vertical and diagonal sweeps work. The scratch removes whole strokes it touches. A miss remains ink. **Undo stroke** restores the erased strokes together.
 - **Circle ink to select** — draw a generous closed loop around whole strokes. Drag inside the frame to move them, double-tap inside for actions or tap the eraser to delete them. Touch outside the frame to deselect. **Undo stroke** immediately after circling recovers the loop as handwriting.
-- **Spacing gestures** (off by default) — write inside an empty gap on one line. A straight downward stroke adds 24 points. A small left-to-right caret (∧) opens at least 40 points for an insertion. A broad flat-topped bridge across most of the gap pulls the right side back to an eight-point gap. A cut through existing ink or a move beyond the paper stays ordinary ink. Turn this option off to write similar symbols.
+- **Spacing gestures** (off by default) — write inside an empty gap on one line. A straight downward stroke adds 24 points. A small caret (∧) drawn in either direction without lifting opens at least 40 points for an insertion. Keep its peak in the gap. Its feet can extend slightly past the edges. A broad flat-topped bridge across most of the gap pulls the right side back to an eight-point gap. A cut through existing ink or a move beyond the paper stays ordinary ink. Turn this option off to write similar symbols.
 
 The two curved arrows undo and redo entire edits on the current tab. The last 128 undone edits are available to redo. Drawing or making another edit starts a new branch. **Clear ink** clears both histories. Switching tabs keeps separate histories until the input session ends. When the application forwards them, Control-Z or Command-Z undo, and adding Shift redoes. Use the arrows if the application handles shortcuts itself.
 
@@ -66,6 +70,8 @@ desktop/macos/build.sh
 ```
 
 The build is an ad-hoc signed application under `desktop/macos/build/`. It does not install or select an input source. Run `desktop/macos/smoke.sh` for an additional network-dependent recognition test using generated ink; the fixture provenance is documented alongside the file.
+
+When updating a development build, save pending ink and select a regular keyboard layout before stopping InkCommons. Once the installed bundle is ready, run `open -g "$HOME/Library/Input Methods/InkCommons Handwriting.app"`, select InkCommons again and refocus a text field. Avoid the `-j` option, which launches the app hidden. Check that exactly one writing panel appears and that switching between two text fields retires the previous panel. A running process and a selected source alone do not verify visibility.
 
 For private testing with a trusted local reader, set `INKCOMMONS_RECOGNIZER_DIR` to a separate directory containing compatible `model.js`, `math.mjs`, `recognizer.mjs`, `math.wasm` and `recognizer.wasm` files before running the build or smoke test. These files are executable code. The build uses the repository worker and changes its model import to the local module. The reader can still download weights. Leave the variable unset for the public reader. Do not redistribute private builds.
 

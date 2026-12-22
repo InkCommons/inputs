@@ -133,11 +133,14 @@ import Foundation
         let spacingCases: [([(Double, Double)], Double)] = [
             ([(140, 45), (140, 110)], 24),
             ([(125, 92), (140, 65), (155, 92)], 40),
+            ([(149, 80), (139, 66), (130, 75)], 40),
+            ([(131, 80), (140, 70), (149, 80)], 40),
+            ([(73, 92), (135, 32), (143, 34), (207, 87)], 134),
             ([(96, 89), (105, 66), (170, 66), (187, 89)], -112)
         ]
         for (samples, dx) in spacingCases {
             let path = samples.map { ["x": $0.0, "y": $0.1] }
-            precondition(session.applySpacing(path, width: 300, height: 150))
+            precondition(session.applyGesture(path, spacingArea: CGSize(width: 400, height: 150), scratch: false, lasso: false) != nil)
             var moved = rightStroke
             moved[0]["x"] = 200 + dx
             precondition(session.strokes == [leftStroke, moved])
@@ -147,11 +150,15 @@ import Foundation
             precondition(session.strokes == [leftStroke, moved])
             session.undo()
         }
+        for shape: [(Double,Double)] in [[(131,66),(140,80),(149,66)], [(122,80),(155,60),(158,80)]] {
+            let path = shape.map { ["x": $0.0, "y": $0.1] }
+            precondition(session.applyGesture(path, spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
+        }
         let down = [["x": 140.0, "y": 45.0], ["x": 140.0, "y": 110.0]]
-        precondition(!session.applySpacing(down, width: 210, height: 150))
-        precondition(!session.applySpacing(down.reversed(), width: 300, height: 150))
+        precondition(session.applyGesture(down, spacingArea: CGSize(width: 210, height: 150), scratch: false, lasso: false) == nil)
+        precondition(session.applyGesture(down.reversed(), spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
         session.append([["x": 130, "y": 50], ["x": 150, "y": 50]])
-        precondition(!session.applySpacing(down, width: 300, height: 150))
+        precondition(session.applyGesture(down, spacingArea: CGSize(width: 300, height: 150), scratch: false, lasso: false) == nil)
         session.undo()
         session.clear()
         precondition(!session.canUndo && !session.canRedo)

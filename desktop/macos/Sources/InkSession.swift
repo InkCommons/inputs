@@ -83,11 +83,28 @@ struct InkSession {
         generation &+= 1
     }
 
-    mutating func applySpacing(_ gesture: [[String: Double]], width: Double, height: Double) -> Bool {
-        guard active && !sensitive, eraserSnapshot == nil,
-              let edit = InkEditingGestures.spacing(gesture, ink: strokes) else { return false }
-        return moveSelection(indices: edit.indices, expectedGeneration: generation,
-                             dx: edit.dx, dy: 0, width: width - 2, height: height)
+    enum Gesture: Equatable {
+        case shift([Int], Double)
+        case erase
+        case select([Int])
+    }
+
+    /// Keep gesture priority identical in the live sheet and the practice area.
+    /// A nil result leaves the stroke available for ordinary writing.
+    mutating func applyGesture(_ path: [[String: Double]], spacingArea: CGSize?,
+                               scratch: Bool, lasso: Bool) -> Gesture? {
+        guard active && !sensitive, eraserSnapshot == nil else { return nil }
+        if let area = spacingArea, let edit = InkEditingGestures.spacing(path, ink: strokes),
+           moveSelection(indices: edit.indices, expectedGeneration: generation, dx: edit.dx, dy: 0,
+                         width: Double(area.width) - 2, height: Double(area.height)) {
+            return .shift(edit.indices, edit.dx)
+        }
+        if scratch && applyScratchOut(path) { return .erase }
+        if lasso {
+            let indices = InkEditingGestures.lassoSelection(path, ink: strokes)
+            if !indices.isEmpty { return .select(indices) }
+        }
+        return nil
     }
 
     /// One drag is one undoable edit, even when it crosses several strokes.
