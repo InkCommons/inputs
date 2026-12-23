@@ -7,6 +7,8 @@ on:
       - "android/app/src/main/assets/**"
       - "prototype/worker.js"
       - "prototype/mixed-reading.mjs"
+      - "test/input-types.cjs"
+      - "test/macos-systems.mjs"
       - ".github/workflows/macos.yml"
 
 permissions:
@@ -28,3 +30,34 @@ jobs:
         run: sh desktop/macos/build.sh
       - name: Test handwriting with synthetic ink
         run: sh desktop/macos/test.sh
+      - name: Check out the public Formula reader for the opt-in build
+        uses: actions/checkout@v7
+        with:
+          repository: InkCommons/inkcommons.github.io
+          ref: 9495dcbc591d280206195f447f27841ebb3300c8
+          path: reader-site
+          sparse-checkout: |
+            recognition/demo
+            tools
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24.7.0
+      - name: Verify the public model files
+        working-directory: reader-site
+        run: |
+          # The pinned site script expects the GNU name for SHA-256.
+          sha256sum() { shasum -a 256 "$@"; }
+          export -f sha256sum
+          bash tools/fetch-model.sh
+        shell: bash
+      - name: Check routing and the staged workers with synthetic systems
+        run: |
+          node test/input-types.cjs
+          node test/macos-systems.mjs reader-site/recognition/demo
+      - name: Exercise the opt-in worker in WKWebView without installation
+        env:
+          INKCOMMONS_RECOGNIZER_DIR: ${{ github.workspace }}/reader-site/recognition/demo
+          INKCOMMONS_BUILD_DIR: ${{ runner.temp }}/systems-preview
+          INKCOMMONS_SYSTEMS_PREVIEW: "1"
+        run: sh desktop/macos/smoke.sh

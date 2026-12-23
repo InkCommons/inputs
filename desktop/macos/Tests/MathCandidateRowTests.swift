@@ -73,6 +73,36 @@ import WebKit
             }
         }
         precondition(allVisibleInDOM && selected == 14, "Later candidates must remain available and selectable (scrollable: \(allVisibleInDOM), selected: \(String(describing: selected)))")
+        let system = #"\begin{cases}"# + Array(repeating: "x = 1", count: 6).joined(separator: #" \\ "#) + #"\end{cases}"#
+        let markup = #"<math xmlns="http://www.w3.org/1998/Math/MathML"><mrow><mo stretchy="true">{</mo><mtable>"#
+            + String(repeating: "<mtr><mtd><mi>x</mi><mo>=</mo><mn>1</mn></mtd></mtr>", count: 6)
+            + "</mtable></mrow></math>"
+        selected = nil
+        precondition(row.show([system], mathmls: [system: markup], formulaMode: true, stale: false))
+        var inspected = false
+        let systemDeadline = Date(timeIntervalSinceNow: 8)
+        while Date() < systemDeadline && selected == nil {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            if !row.isLoading && !inspected {
+                inspected = true
+                row.evaluateJavaScript("""
+                    (() => {
+                      const box = document.querySelector('.system-scroll');
+                      const lines = document.querySelectorAll('mtd');
+                      if (!box || lines.length !== 6 || document.querySelectorAll('a').length !== 1) return false;
+                      const first = lines[0].getBoundingClientRect();
+                      if (first.top < 0 || first.bottom > innerHeight || first.width <= 0) return false;
+                      box.scrollTop = box.scrollHeight;
+                      const last = lines[5].getBoundingClientRect();
+                      return box.scrollTop > 0 && last.top >= 0 && last.bottom <= innerHeight;
+                    })()
+                    """) { value, _ in
+                    precondition(value as? Bool == true, "The first and last equations must both be reachable")
+                    row.evaluateJavaScript("document.querySelector('a').click()") { _, _ in }
+                }
+            }
+        }
+        precondition(selected == 0, "The whole system is one suggestion")
         precondition(!row.acceptsFirstResponder && !row.needsPanelToBecomeKey)
         print("Rendered MathML suggestion routes to its original candidate")
     }

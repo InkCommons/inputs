@@ -1,5 +1,7 @@
 # Prototype checks
 
+Run `node test/macos-systems.mjs /path/to/recognition/demo` with Node 24, a trusted systems-preview demo and unpacked weights in its `model/` directory. This stages the actual default and opt-in bundled workers in temporary directories, routes fetches to local files only, and compares synthetic recognitions. It does not compile Swift, run WebKit or install an input method.
+
 Run `node test/paper-geometry.mjs`, `node test/sheet-navigation.mjs` and `node test/mixed-reading.mjs` from the repository root. They use the actual geometry and partition functions without loading a recognition model.
 
 `node test/input-types.cjs` checks input-type routing with stub readers. `node test/mixed-smoke.cjs` requires Playwright, Chromium and network access to the published recognizers; it verifies a generated word and fraction, and rejects an incomplete stroke partition. It does not use user handwriting.
