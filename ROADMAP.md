@@ -16,6 +16,20 @@ These three proposals are listed in suggested implementation order. Check each i
 - [ ] **K2 · Duplicate a selection.** Offer Duplicate in the selection menu and Option-drag on macOS. Leave the original in place, give the copy distinct stroke references and select it for further editing. Cancelling leaves no copy. One undo removes only the duplicate.
 - [ ] **K3 · Select a mathematical symbol.** Double-tap an unselected symbol to select its strokes, including marks added later. Double-tapping inside an existing selection still opens its actions. Test a two-stroke plus next to an exponent. Use the current reading's stroke references and fall back to manual selection if the mapping is ambiguous or stale.
 
+## Linux follow-ups
+
+The Linux prototype has a Wayland input method for COSMIC and wlroots compositors and an IBus engine (see [desktop/linux/DESIGN-WAYLAND.md](desktop/linux/DESIGN-WAYLAND.md)). It offers writing, a stroke eraser, undo, space and candidate insertion. Its first goal is a real-desktop check on a laptop ([test steps](desktop/linux/TEST-NIXOS.md)). These macOS features are still missing on Linux:
+
+- [ ] Confirm insertion, focus, protected fields and eraser in real applications on COSMIC, then on GNOME and Plasma.
+- [ ] Input types: Auto, Text, Number, Alphanumeric, Inline math and Formula (LaTeX), with Formula insertion delimiters and rendered formula suggestions.
+- [ ] **↵** line-break key next to Space, and a backspace key.
+- [ ] Settings: automatic recognition, auto-advance, trailing space, paper and guide size, suggestion size, panel size and position.
+- [ ] Scrollable sheet with Continue, as on the other clients.
+- [ ] Paste of text, LaTeX and InkML; InkML export and copy.
+- [ ] Editing gestures: scratch-out, lasso selection, move and resize, spacing gestures, undo/redo history, and the gesture demos.
+- [ ] Draw pen pressure in the panel and check it with a pen tablet.
+- [ ] A Plasma input-method-v1 front end, or an IBus Wayland setup, and a GNOME panel that cannot take focus.
+
 ## Further proposals
 
 ### Editing gestures

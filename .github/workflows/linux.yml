@@ -1,0 +1,45 @@
+name: Linux handwriting
+
+on:
+  pull_request:
+    paths:
+      - "desktop/linux/**"
+      - "android/app/src/main/assets/**"
+      - "prototype/worker.js"
+      - "prototype/mixed-reading.mjs"
+      - "flake.nix"
+      - "flake.lock"
+      - ".github/workflows/linux.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-handwriting-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Unit tests, GTK panel and headless Wayland input method (synthetic input, offline)
+        run: nix flake check -L
+      - name: Allow the WebKit sandbox to create user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # dbus-run-session comes from the runner; the Nix build expects /etc/dbus-1.
+      - name: IBus engine with the public recognizer under Xvfb (synthetic ink, network)
+        run: |
+          nix shell --inputs-from . .#default nixpkgs#ibus nixpkgs#xvfb-run -c \
+            env PYTHON=inkcommons-python sh desktop/linux/integration-test.sh
+      - name: Wayland input method with the public recognizer in headless sway (synthetic ink, network)
+        env:
+          INKCOMMONS_REAL_RECOGNIZER: "1"
+          NO_AT_BRIDGE: "1"
+        run: |
+          nix shell --inputs-from . .#default nixpkgs#sway-unwrapped -c \
+            env PYTHON=inkcommons-python sh desktop/linux/wayland-test.sh

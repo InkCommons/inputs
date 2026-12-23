@@ -1,0 +1,266 @@
+"""GTK writing panel shared by the Linux input method front ends."""
+import math
+import os
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("WebKit2", "4.1")
+from gi.repository import Gdk, Gtk, WebKit2  # noqa: E402
+
+
+def layer_shell():
+    """Return the GtkLayerShell module when the Wayland compositor supports it."""
+    if os.environ.get("INKCOMMONS_LAYER_SHELL") == "0":
+        return None
+    display = Gdk.Display.get_default()
+    if display is None or "Wayland" not in type(display).__name__:
+        return None
+    try:
+        gi.require_version("GtkLayerShell", "0.1")
+        from gi.repository import GtkLayerShell
+    except (ImportError, ValueError):
+        return None
+    return GtkLayerShell if GtkLayerShell.is_supported() else None
+
+
+def pressure_of(event):
+    """Normalized pen pressure, or None for a mouse or touchpad.
+
+    PyGObject returns ``(found, value)`` for gdk_event_get_axis, but recent
+    versions return None instead when the axis is missing.
+    """
+    result = event.get_axis(Gdk.AxisUse.PRESSURE)
+    if isinstance(result, tuple):
+        found, value = result
+        return value if found else None
+    return None if result is None or isinstance(result, bool) else result
+
+
+class WritingPanel(Gtk.Window):
+    def __init__(self, owner):
+        super().__init__(title="InkCommons handwriting")
+        self.owner = owner
+        self.current = []
+        self.erase_previous = None
+        self.set_default_size(700, 300)
+        self.layer = layer_shell()
+        if self.layer is not None:
+            # A layer surface without keyboard interactivity receives pointer
+            # and tablet input but never takes keyboard focus from the client.
+            self.layer.init_for_window(self)
+            self.layer.set_namespace(self, "inkcommons-handwriting")
+            self.layer.set_layer(self, self.layer.Layer.TOP)
+            self.layer.set_keyboard_mode(self, self.layer.KeyboardMode.NONE)
+            self.layer.set_anchor(self, self.layer.Edge.BOTTOM, True)
+            self.layer.set_margin(self, self.layer.Edge.BOTTOM, 12)
+            self.layer.set_margin(self, self.layer.Edge.TOP, 12)
+        else:
+            self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+            self.set_keep_above(True)
+            self.set_accept_focus(False)
+            self.set_focus_on_map(False)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.set_border_width(8)
+        self.add(box)
+        self.candidates = Gtk.Box(spacing=4)
+        candidate_scroll = Gtk.ScrolledWindow()
+        candidate_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        candidate_scroll.add(self.candidates)
+        box.pack_start(candidate_scroll, False, False, 0)
+        self.canvas = Gtk.DrawingArea()
+        self.canvas.set_size_request(500, 180)
+        self.canvas.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.canvas.connect("draw", self.draw)
+        self.canvas.connect("button-press-event", self.down)
+        self.canvas.connect("motion-notify-event", self.move)
+        self.canvas.connect("button-release-event", self.up)
+        box.pack_start(self.canvas, True, True, 0)
+        controls = Gtk.Box(spacing=5)
+        left = Gtk.Box(spacing=5)
+        for label, callback in [("Undo stroke", owner.undo), ("Clear ink", owner.clear)]:
+            button = Gtk.Button(label=label)
+            button.set_can_focus(False)
+            button.connect("clicked", lambda _button, action=callback: action())
+            left.pack_start(button, False, False, 0)
+        controls.pack_start(left, False, False, 0)
+        self.pen = Gtk.ToggleButton(label="✎")
+        self.pen.set_tooltip_text("Pen")
+        self.pen.get_accessible().set_name("Pen")
+        self.pen.set_can_focus(False)
+        self.pen.set_active(True)
+        controls.pack_start(self.pen, False, False, 0)
+        self.eraser = Gtk.ToggleButton()
+        eraser_icon = Gtk.DrawingArea()
+        eraser_icon.set_size_request(18, 18)
+        def draw_eraser(widget, cr):
+            color = widget.get_style_context().get_color(widget.get_state_flags())
+            cr.set_source_rgba(color.red, color.green, color.blue, color.alpha)
+            cr.set_line_width(1.7); cr.set_line_join(1)
+            cr.move_to(2, 11); cr.line_to(10, 3); cr.line_to(16, 9); cr.line_to(10, 15); cr.line_to(6, 15); cr.close_path(); cr.stroke()
+            cr.move_to(7, 6); cr.line_to(13, 12); cr.stroke()
+            cr.move_to(10, 16); cr.line_to(17, 16); cr.stroke()
+            return False
+        eraser_icon.connect("draw", draw_eraser)
+        self.eraser.set_image(eraser_icon)
+        self.eraser.get_accessible().set_name("Eraser")
+        self.eraser.set_tooltip_text("Touch a stroke to remove it")
+        self.eraser.set_can_focus(False)
+        controls.pack_start(self.eraser, False, False, 0)
+        self.eraser.connect("toggled", lambda button: self.pen.set_active(not button.get_active()))
+        self.pen.connect("toggled", self.toggle_pen)
+        self.eraser_once = Gtk.CheckButton(label="Once")
+        self.eraser_once.set_tooltip_text("Turn the eraser off after one gesture")
+        self.eraser_once.set_can_focus(False)
+        controls.pack_start(self.eraser_once, False, False, 0)
+        self.eraser_hold = Gtk.GestureLongPress.new(self.eraser)
+        self.eraser_hold.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.eraser_hold.connect("pressed", self.show_eraser_menu)
+        space = Gtk.Button(label="Space")
+        space.set_can_focus(False); space.set_size_request(180, -1)
+        space.connect("clicked", lambda _button: owner.insert_space())
+        controls.set_center_widget(space)
+        recognize = Gtk.Button(label="Recognize")
+        recognize.set_can_focus(False); recognize.connect("clicked", lambda _button: owner.recognize())
+        controls.pack_end(recognize, False, False, 0)
+        if self.layer is not None:
+            # Layer surfaces cannot be dragged; move the panel to the other edge.
+            self.move_edge = Gtk.Button(label="⇅")
+            self.move_edge.set_tooltip_text("Move the panel to the other screen edge")
+            self.move_edge.get_accessible().set_name("Move panel")
+            self.move_edge.set_can_focus(False)
+            self.move_edge.connect("clicked", lambda _button: self.toggle_edge())
+            controls.pack_end(self.move_edge, False, False, 0)
+        self.status = Gtk.Label(label="Loading recognition…")
+        box.pack_start(self.status, False, False, 0)
+        box.pack_start(controls, False, False, 0)
+        # WebKit is an internal worker host; it never receives native methods.
+        self.web = WebKit2.WebView()
+        self.web.set_size_request(1, 1)
+        self.web.set_opacity(0.0)
+        box.pack_start(self.web, False, False, 0)
+        self.connect("delete-event", lambda *_: (self.hide(), True)[1])
+
+    def toggle_edge(self):
+        bottom = self.layer.get_anchor(self, self.layer.Edge.BOTTOM)
+        self.layer.set_anchor(self, self.layer.Edge.BOTTOM, not bottom)
+        self.layer.set_anchor(self, self.layer.Edge.TOP, bottom)
+
+    def draw(self, widget, cr):
+        area = widget.get_allocation()
+        cr.set_source_rgb(.14, .15, .16); cr.paint()
+        cr.set_source_rgb(.35, .43, .6); cr.set_line_width(1)
+        for y in (area.height * .33, area.height * .67):
+            cr.move_to(0, y); cr.line_to(area.width, y)
+        cr.stroke()
+        cr.set_source_rgb(.97, .94, .9); cr.set_line_width(3.5)
+        cr.set_line_cap(1); cr.set_line_join(1)
+        for stroke in self.owner.session.strokes + ([self.current] if self.current else []):
+            if not stroke:
+                continue
+            first = stroke[0]
+            cr.move_to(first["x"], first["y"])
+            for point in stroke[1:]:
+                cr.line_to(point["x"], point["y"])
+            cr.stroke()
+            if all(p["x"] == first["x"] and p["y"] == first["y"] for p in stroke):
+                cr.arc(first["x"], first["y"], 1.75, 0, 6.283185307); cr.fill()
+        return False
+
+    def cancel_gesture(self):
+        self.current = []
+        if self.erase_previous is not None:
+            self.owner.session.end_erase()
+            self.erase_previous = None
+            if self.eraser_once.get_active():
+                self.eraser.set_active(False)
+        self.canvas.queue_draw()
+
+    def toggle_pen(self, button):
+        if button.get_active():
+            self.eraser.set_active(False)
+        elif not self.eraser.get_active():
+            button.set_active(True)
+
+    def show_eraser_menu(self, gesture, _x, _y):
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)
+        menu = Gtk.Menu()
+        for label, once in (("One gesture", True), ("Stay active", False)):
+            item = Gtk.CheckMenuItem(label=label)
+            item.set_active(self.eraser_once.get_active() == once)
+            def choose(_item, value=once):
+                self.eraser_once.set_active(value); self.eraser.set_active(True)
+            item.connect("activate", choose)
+            menu.append(item)
+        menu.show_all()
+        menu.popup_at_widget(self.eraser, Gdk.Gravity.NORTH_WEST, Gdk.Gravity.SOUTH_WEST, None)
+
+    @staticmethod
+    def point(event):
+        point = {"x": event.x, "y": event.y, "t": float(event.time)}
+        pressure = pressure_of(event)
+        if pressure is not None:
+            point["pressure"] = pressure
+        return point
+
+    def down(self, _widget, event):
+        if event.button != 1 or not self.owner.session.active or self.owner.session.sensitive:
+            return False
+        if self.current or self.erase_previous is not None:
+            return False
+        self.owner.cancel()
+        self.owner.session.begin_stroke()
+        self.owner.mark_candidates_stale()
+        if self.eraser.get_active():
+            self.owner.session.begin_erase()
+            self.erase_previous = self.point(event)
+            self.erase_to(self.erase_previous)
+            return True
+        self.current = [self.point(event)]
+        self.canvas.queue_draw()
+        return True
+
+    def move(self, _widget, event):
+        if self.erase_previous is not None:
+            self.erase_to(self.point(event)); return True
+        if self.current:
+            self.current.append(self.point(event)); self.canvas.queue_draw()
+        return bool(self.current)
+
+    def up(self, _widget, event):
+        if event.button == 1 and self.erase_previous is not None:
+            self.erase_to(self.point(event))
+            self.cancel_gesture()
+            self.owner.schedule(); return True
+        if event.button != 1 or not self.current:
+            return False
+        self.current.append(self.point(event))
+        stroke, self.current = self.current, []
+        self.owner.stroke_finished(stroke); self.canvas.queue_draw()
+        return True
+
+    def erase_to(self, point):
+        previous = self.erase_previous or point
+        steps = max(1, math.ceil(math.hypot(point['x']-previous['x'], point['y']-previous['y']) / 6))
+        for i in range(steps + 1):
+            t = i / steps
+            if self.owner.session.erase(previous['x'] + (point['x']-previous['x'])*t,
+                                        previous['y'] + (point['y']-previous['y'])*t):
+                if self.owner.session.strokes: self.owner.mark_candidates_stale()
+                else: self.owner.invalidate_candidates()
+        self.erase_previous = point
+        self.canvas.queue_draw()
+
+    def show_candidates(self, values):
+        for child in self.candidates.get_children():
+            self.candidates.remove(child)
+        for value in values:
+            button = Gtk.Button(label=value); button.set_can_focus(False)
+            button.connect("clicked", lambda _button, text=value: self.owner.insert(text))
+            self.candidates.pack_start(button, False, False, 0)
+            button.show()
+
+    def mark_candidates_stale(self):
+        for button in self.candidates.get_children():
+            button.set_sensitive(False)
+            button.set_tooltip_text("Previous reading; recognize again before inserting")

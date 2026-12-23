@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inkcommons_ibus as app
+import panel as panel_module
 
 
 def event(x, y):
@@ -17,7 +18,7 @@ class ToolbarTests(unittest.TestCase):
     def setUp(self):
         self.engine = Mock(session=app.Session(), content_sensitive=False)
         self.engine.session.activate()
-        with patch.object(app, "WebKit2", SimpleNamespace(WebView=app.Gtk.DrawingArea)):
+        with patch.object(panel_module, "WebKit2", SimpleNamespace(WebView=app.Gtk.DrawingArea)):
             self.panel = app.WritingPanel(self.engine)
         self.engine.panel = self.panel
         self.addCleanup(self.panel.destroy)
@@ -54,9 +55,9 @@ class ToolbarTests(unittest.TestCase):
         panel.eraser.set_active(True)
         self.assertTrue(self.panel.eraser.get_active())
         panel.down(None, event(10, 10))
-        app.InkEngine.do_focus_out(self.engine)
+        app.InkController.focus_out(self.engine)
         self.assertIsNone(panel.erase_previous)
-        app.InkEngine.do_focus_in(self.engine)
+        app.InkController.focus_in(self.engine)
         self.engine.session.append([dict(x=20, y=10)])
         panel.move(None, event(30, 10))
         self.assertEqual(self.engine.session.strokes, [[dict(x=20, y=10)]])
@@ -65,9 +66,21 @@ class ToolbarTests(unittest.TestCase):
         self.panel.eraser.set_active(True)
         self.assertTrue(self.panel.eraser.get_active())
         self.panel.down(None, event(10, 10))
-        app.InkEngine.do_set_content_type(self.engine, app.IBus.InputPurpose.PASSWORD, 0)
+        app.InkController.set_content_sensitive(self.engine, True)
         self.assertIsNone(self.panel.erase_previous)
         self.assertFalse(self.panel.down(None, event(10, 10)))
+
+    def test_ibus_protected_purposes(self):
+        for purpose, sensitive in ((app.IBus.InputPurpose.PASSWORD, True), (app.IBus.InputPurpose.PIN, True),
+                                   (app.IBus.InputPurpose.FREE_FORM, False)):
+            engine = Mock()
+            app.InkEngine.do_set_content_type(engine, purpose, 0)
+            engine.set_content_sensitive.assert_called_once_with(sensitive)
+
+    def test_pressure_shapes(self):
+        for returned, expected in (((False, 0.0), None), (None, None), (False, None), ((True, 0.4), 0.4), (0.7, 0.7)):
+            pen = SimpleNamespace(x=1, y=2, time=3, get_axis=lambda axis, value=returned: value)
+            self.assertEqual(app.WritingPanel.point(pen).get("pressure"), expected, returned)
 
     def test_clear_discards_unfinished_stroke(self):
         self.panel.down(None, event(10, 10))

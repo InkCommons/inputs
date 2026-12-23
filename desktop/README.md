@@ -103,7 +103,11 @@ This exercises the WKWebView bridge and sanitized system markup without register
 
 The engine and model are downloaded at startup from the public InkCommons demo and Hugging Face, as in the Android prototype. Ink is submitted to the recognizer inside WebKit, not intentionally sent to these servers; remote code and model versions are not pinned. The local HTTP listener binds only to loopback and serves fixed static files, never ink. This is not a security-audited or offline package.
 
-## Linux: IBus development prototype
+## Linux: Wayland and IBus development prototypes
+
+On Wayland compositors that offer input-method-v2 and wlr-layer-shell, such as COSMIC and sway, `linux/inkcommons_wayland.py` becomes the session's input method while it runs. Its writing panel is a layer surface that never takes keyboard focus, and text is committed through the focused application's text-input-v3 support. Password and PIN fields hide the panel and clear its ink. The repository flake runs it for the current user without installing anything: `nix run github:InkCommons/inputs`. See [linux/DESIGN-WAYLAND.md](linux/DESIGN-WAYLAND.md) for the architecture and the GNOME, Plasma and X11 alternatives, and [linux/TEST-NIXOS.md](linux/TEST-NIXOS.md) for a manual test on a laptop. It has been tested only in a private headless sway session with synthetic pointer input.
+
+`nix flake check` runs the Linux unit tests, the panel under Xvfb and that headless Wayland test. It uses synthetic input and no network.
 
 `linux/inkcommons_ibus.py` dynamically registers an IBus engine for the current IBus session. It uses a GTK writing panel and the same recognizer in WebKitGTK. IBus focus changes and ink revisions invalidate pending results; password and PIN purposes reported by IBus hide the panel and clear its ink. Ordinary physical key events pass through. The GTK window requests non-activating behavior, which needs validation under real window managers and Wayland compositors.
 
