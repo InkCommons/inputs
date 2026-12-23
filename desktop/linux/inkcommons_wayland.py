@@ -18,6 +18,7 @@ from wayland_im import InputMethod, ProtocolError  # noqa: E402
 
 class WaylandInk(InkController):
     def __init__(self, display=None):
+        self.flush_source = None
         self.init_controller()
         self.im = InputMethod(display, on_state=self.state_changed, on_unavailable=self.unavailable)
         if self.panel.layer is None:
@@ -57,10 +58,20 @@ class WaylandInk(InkController):
     def commit(self, text):
         if not self.im.commit_string(text):
             self.panel.status.set_text("No active text field; the text was not inserted")
+        elif self.im.queued and self.flush_source is None:
+            # Clients that never answer a commit must not hold queued text forever.
+            self.flush_source = GLib.timeout_add(250, self.flush)
+
+    def flush(self):
+        self.flush_source = None
+        self.im.flush()
+        return False
 
     def close(self):
         if self.watch is not None:
             GLib.source_remove(self.watch); self.watch = None
+        if self.flush_source is not None:
+            GLib.source_remove(self.flush_source); self.flush_source = None
         self.close_controller()
         self.im.close()
 

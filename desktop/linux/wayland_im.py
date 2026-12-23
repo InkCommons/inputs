@@ -169,6 +169,10 @@ class InputMethod(Connection):
         self.sensitive = False
         self.available = True
         self._pending = {"active": False, "activated": False, "hint": 0, "purpose": 0}
+        # Text committed before the client answered the previous commit waits
+        # here: a client may drop a commit that races its own state update.
+        self._queue = []
+        self._awaiting_done = False
         self.connect(display, connection)
         seat = self._bind("wl_seat", 1)
         manager = self._bind("zwp_input_method_manager_v2", 1)
@@ -196,19 +200,40 @@ class InputMethod(Connection):
             self.active = pending["active"]
             self.sensitive = is_sensitive(pending["hint"], pending["purpose"])
             activated, pending["activated"] = pending["activated"], False
+            self._awaiting_done = False
+            if activated or not self.active or self.sensitive:
+                self._queue.clear()  # Never deliver queued text to another field.
             self.on_state(self.active, self.sensitive, activated)
+            self.flush()
         elif opcode == _IM_UNAVAILABLE:
             self.available = False
             self.active = False
+            self._queue.clear()
             self.on_unavailable()
 
     def commit_string(self, text):
         """Insert text into the focused text input. Returns False if inactive."""
         if not self.available or not self.active or self.sensitive or not text:
             return False
+        self._queue.append(text)
+        if not self._awaiting_done:
+            self.flush()
+        return True
+
+    @property
+    def queued(self):
+        return bool(self._queue)
+
+    def flush(self):
+        """Send queued text now; also used as a fallback if no done arrives."""
+        if not self._queue or not self.available or not self.active or self.sensitive:
+            self._queue.clear()
+            return
+        text = "".join(self._queue)
+        self._queue.clear()
         self._send(self.im, _IM_COMMIT_STRING, _string(text))
         self._send(self.im, _IM_COMMIT, struct.pack("=I", self.done_count))
-        return True
+        self._awaiting_done = True
 
     def close(self):
         try:

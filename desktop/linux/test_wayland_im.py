@@ -105,6 +105,24 @@ class InputMethodTest(unittest.TestCase):
         self.assertEqual(commits[2], (6, b""))  # destroy
         self.assertEqual(len(commits), 3)
 
+    def test_commits_wait_for_the_client(self):
+        fake, im, _states = self.connect()
+        self.assertTrue(fake.ready.wait(5))
+        self.deliver(fake, im, (0, b""), (5, b""))
+        self.assertTrue(im.commit_string("bonjour"))
+        self.assertTrue(im.commit_string(" "))  # Queued until the next done.
+        self.assertTrue(im.queued)
+        self.deliver(fake, im, (2, _string("bonjour") + struct.pack("=II", 7, 7)), (5, b""))
+        self.assertFalse(im.queued)
+        self.assertTrue(im.commit_string("lost"))  # Waits for the client's answer to " ".
+        # Switching field discards queued text instead of moving it.
+        self.deliver(fake, im, (1, b""), (0, b""), (5, b""))
+        self.assertFalse(im.queued)
+        im.close()
+        fake.join(5)
+        texts = [payload for object_id, opcode, payload in fake.requests if object_id == fake.im and opcode == 0]
+        self.assertEqual(texts, [_string("bonjour"), _string(" ")])
+
     def test_unavailable_and_missing_protocol(self):
         fake, im, _states = self.connect()
         unavailable = []
