@@ -6,6 +6,8 @@ The goal is a system input method, not clipboard-based text injection. The platf
 
 `macos/` contains an InputMethodKit adapter with an AppKit handwriting panel and the existing InkCommons WebAssembly recognizer hosted in a WebKit view. A click on a candidate calls the active input client's `insertText`. A revision guard prevents an older recognition result from being inserted after ink or focus changes. The panel includes a scrollable writing sheet, undo, clear and space controls below it, a backspace control, and settings for automatic recognition, auto-advance, trailing space and paper. It uses the same 72 InkCommons Core rulings as Android. Use the macOS input menu to switch input sources.
 
+Tap **↵** next to **Space** to insert a line break in the active document. To finish a handwritten line, choose its suggestion first, then tap **↵**. The key leaves pending ink and suggestions in place. It inserts a line feed directly, so a single-line field may ignore it. It does not simulate pressing Return.
+
 The eraser removes whole strokes touched by a gesture, including dots; select the pen to write again. Hold the eraser to choose **One gesture** or **Stay active**. The one-gesture option is also available in settings. On macOS, **Undo stroke** restores all strokes erased in one gesture.
 
 Formula mode requests up to 16 candidate readings and removes duplicate LaTeX strings. The engine can return fewer; drag or scroll horizontally to see and select further suggestions. Reaching the end does not generate additional readings.

@@ -274,9 +274,18 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(selected == nil)
         panel.showCandidates(["bonjour encore"])
         mathRow.onChoose?(0); precondition(selected == nil)
-        var spaces = 0
-        panel.onSpace = { spaces += 1 }
+        var separators: [String] = []
+        panel.onSeparator = { separators.append($0) }
         let space = button("Space")
+        let lineBreak = button("Insert line break")
+        precondition(!lineBreak.acceptsFirstResponder && !lineBreak.needsPanelToBecomeKey)
+        func checkSeparatorLayout() {
+            content.layoutSubtreeIfNeeded()
+            precondition(abs(space.frame.midX - content.bounds.midX) < 0.5 && space.frame.width >= 160)
+            precondition(abs(lineBreak.frame.minX - space.frame.maxX - 4) < 0.5)
+            precondition(lineBreak.frame.midY == space.frame.midY && lineBreak.frame.width >= 44)
+            precondition(lineBreak.frame.maxX < button("Pen").frame.minX)
+        }
         guard let undoInk = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.toolTip == "Undo stroke" }),
               let redoInk = descendants(content).compactMap({ $0 as? NSButton }).first(where: { $0.toolTip == "Redo stroke" }) else { fatalError("History buttons missing") }
         precondition(button("Clear ink").frame.maxX < undoInk.frame.minX)
@@ -288,9 +297,11 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         redoInk.performClick(nil)
         precondition(redone)
         precondition(space.frame.midY < scrollYBoundary(in: content))
-        precondition(abs(space.frame.midX - content.bounds.midX) < 0.5 && space.frame.width >= 160)
+        checkSeparatorLayout()
         space.performClick(nil)
-        precondition(spaces == 1)
+        lineBreak.performClick(nil)
+        precondition(separators == [" ", "\n"] && selected == nil)
+        precondition(button("bonjour encore").isEnabled, "A line break must preserve pending suggestions")
         guard let scroll = descendants(content).compactMap({ $0 as? NSScrollView }).first else { fatalError("No writing sheet") }
         precondition(abs(panel.visiblePaperWidth - scroll.contentSize.width) < 0.5, "Synthetic ink must use the visible width, not the longer sheet")
         let beforeTabs = scroll.frame.width
@@ -323,7 +334,7 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         panel.setContentSize(NSSize(width: 1100, height: 350))
         content.layoutSubtreeIfNeeded()
         precondition(scroll.contentSize.width > initialSheetWidth + 390)
-        precondition(abs(space.frame.midX - content.bounds.midX) < 0.5)
+        checkSeparatorLayout()
         precondition(button("Recognize").frame.maxX <= content.bounds.maxX)
         let baseline = panel.paperBaseline, initialHeight = panel.paperSize.height
         panel.setContentSize(NSSize(width: 1100, height: 550))
@@ -331,6 +342,7 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         precondition(panel.paperSize.height > initialHeight + 190 && panel.paperBaseline == baseline)
         panel.setContentSize(NSSize(width: 700, height: 350))
         content.layoutSubtreeIfNeeded()
+        checkSeparatorLayout()
         let initialX = scroll.contentView.bounds.origin.x
         button("Continue →").performClick(nil)
         precondition(scroll.contentView.bounds.origin.x > initialX)
@@ -491,7 +503,11 @@ private final class FakeDrag: NSObject, NSDraggingInfo {
         panel.scheduleAutomaticAdvance(afterStrokeAt: visibleWidth * 0.82)
         space.performClick(nil)
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
-        precondition(scroll.contentView.bounds.origin.x == initialX && spaces == 2)
+        precondition(scroll.contentView.bounds.origin.x == initialX && separators == [" ", "\n", " "])
+        panel.scheduleAutomaticAdvance(afterStrokeAt: visibleWidth * 0.82)
+        lineBreak.performClick(nil)
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 1.2))
+        precondition(scroll.contentView.bounds.origin.x == initialX && separators == [" ", "\n", " ", "\n"])
         button("⚙").performClick(nil)
         guard let formulaMenu = descendants(content).compactMap({ $0 as? NSPopUpButton }).first(where: { $0.itemTitles.contains("$$…$$ (display)") }) else { fatalError("No formula insertion menu") }
         precondition(formulaMenu.titleOfSelectedItem == "LaTeX code")

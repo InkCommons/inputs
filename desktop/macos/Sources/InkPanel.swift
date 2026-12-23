@@ -426,7 +426,7 @@ final class InkPanel: NSPanel, NSMenuDelegate {
     var onRecognize: (() -> Void)?
     var onSelect: ((String) -> Void)?
     var onEditCandidate: ((String) -> Void)?
-    var onSpace: (() -> Void)?
+    var onSeparator: ((String) -> Void)?
     var onBackspace: (() -> Void)?
     var onPreferencesChanged: (() -> Void)?
     var onOutputTypeChanged: (() -> Void)?
@@ -540,13 +540,20 @@ final class InkPanel: NSPanel, NSMenuDelegate {
         let redo = button("", #selector(redoPressed), NSRect(x: 184, y: 14, width: 64, height: 32), [], symbol: "arrow.uturn.forward")
         redo.setAccessibilityLabel("Redo stroke"); redo.toolTip = "Redo stroke"
         redo.isEnabled = false; redoButton = redo
-        _ = button("Space", #selector(spacePressed), NSRect(x: 260, y: 14, width: 180, height: 32), [.minXMargin, .maxXMargin], symbol: "space")
+        let space = button("Space", #selector(spacePressed), NSRect(x: 270, y: 14, width: 160, height: 32), [.minXMargin, .maxXMargin], symbol: "space")
+        let lineBreak = button("↵", #selector(lineBreakPressed), NSRect(x: 434, y: 14, width: 44, height: 32), [])
+        (lineBreak as? NonActivatingButton)?.titleSize = 20
+        lineBreak.setAccessibilityLabel("Insert line break")
+        lineBreak.toolTip = "Insert a line break in the active text field"
+        func positionLineBreak() {
+            lineBreak.setFrameOrigin(NSPoint(x: space.frame.maxX + 4, y: space.frame.minY))
+        }
         let select = button("Select", #selector(selectPressed), NSRect(x: 365, y: 307, width: 72, height: 30), [.minYMargin], symbol: "rectangle.dashed")
         selectButton = select as? NonActivatingButton; select.setAccessibilityLabel("Select strokes"); select.toolTip = "Select strokes to correct"
-        let pen = button("", #selector(penPressed), NSRect(x: 444, y: 14, width: 58, height: 32), [.minXMargin], symbol: "pencil.tip")
+        let pen = button("", #selector(penPressed), NSRect(x: 482, y: 14, width: 43, height: 32), [.minXMargin], symbol: "pencil.tip")
         penButton = pen as? NonActivatingButton
         pen.setAccessibilityLabel("Pen"); pen.toolTip = "Pen"
-        let eraser = button("", #selector(eraserPressed(_:)), NSRect(x: 506, y: 14, width: 66, height: 32), [.minXMargin], symbol: "eraser")
+        let eraser = button("", #selector(eraserPressed(_:)), NSRect(x: 529, y: 14, width: 43, height: 32), [.minXMargin], symbol: "eraser")
         eraserButton = eraser as? EraserButton
         eraserButton?.onLongPress = { [weak self] in self?.showEraserMenu() }
         eraser.setAccessibilityLabel("Eraser"); eraser.toolTip = "Eraser — hold for modes"
@@ -559,10 +566,14 @@ final class InkPanel: NSPanel, NSMenuDelegate {
         applySuggestionSize()
         center()
         restoreWindowFrame()
+        positionLineBreak()
         synchronizeSheetHeight()
         for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
             frameObservers.append(NotificationCenter.default.addObserver(forName: name, object: self, queue: .main) { [weak self] _ in
-                if name == NSWindow.didResizeNotification { self?.synchronizeSheetHeight() }
+                if name == NSWindow.didResizeNotification {
+                    positionLineBreak()
+                    self?.synchronizeSheetHeight()
+                }
                 self?.saveWindowFrame()
             })
         }
@@ -1095,7 +1106,8 @@ final class InkPanel: NSPanel, NSMenuDelegate {
     }
     @objc private func clearPressed() { cancelAutomaticAdvance(); onClear?() }
     @objc private func recognizePressed() { cancelAutomaticAdvance(); onRecognize?() }
-    @objc private func spacePressed() { cancelAutomaticAdvance(); onSpace?() }
+    @objc private func spacePressed() { cancelAutomaticAdvance(); onSeparator?(" ") }
+    @objc private func lineBreakPressed() { cancelAutomaticAdvance(); onSeparator?("\n") }
     @objc private func backspacePressed() { cancelAutomaticAdvance(); onBackspace?() }
     @objc private func settingsPressed() { cancelAutomaticAdvance(); settings.isHidden.toggle() }
     @objc private func exportPressed() { cancelAutomaticAdvance(); settings.isHidden = true; onExport?() }

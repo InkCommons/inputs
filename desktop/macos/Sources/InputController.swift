@@ -94,7 +94,7 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         panel.onRecognize = { [weak self] in self?.recognize() }
         panel.onSelect = { [weak self] text in self?.insert(text) }
         panel.onEditCandidate = { [weak self] text in self?.editCandidate(text) }
-        panel.onSpace = { [weak self] in self?.insertSpace() }
+        panel.onSeparator = { [weak self] in self?.insertSeparator($0) }
         panel.onBackspace = { [weak self] in self?.deletePrevious() }
         panel.onPreferencesChanged = { [weak self] in self?.scheduleRecognition() }
         panel.onOutputTypeChanged = { [weak self] in
@@ -667,9 +667,11 @@ final class InkInputController: IMKInputController, InkFileOpenTarget {
         return true
     }
 
-    private func insertSpace() {
-        guard session.active, !session.sensitive, let target = client() else { return }
-        target.insertText(" ", replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
+    private func insertSeparator(_ text: String) {
+        guard session.active, !session.sensitive, !isDrawing, !mathEditor.isOpen,
+              !IsSecureEventInputEnabled(), let target = client() else { return }
+        // Insert a literal separator. A Return key event could submit a form.
+        target.insertText(text, replacementRange: NSRange(location: NSNotFound, length: NSNotFound))
     }
 
     private func deletePrevious() {
