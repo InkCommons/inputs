@@ -83,6 +83,22 @@ When updating a development build, save pending ink and select a regular keyboar
 
 For private testing with a trusted local reader, set `INKCOMMONS_RECOGNIZER_DIR` to a separate directory containing compatible `model.js`, `math.mjs`, `recognizer.mjs`, `math.wasm` and `recognizer.wasm` files before running the build or smoke test. These files are executable code. The build uses the repository worker and changes its model import to the local module. The reader can still download weights. Leave the variable unset for the public reader. Do not redistribute private builds.
 
+### Experimental systems of equations (macOS)
+
+In **Formula (LaTeX)**, draw one left brace and two to six well-separated equations. With **Render formulas in suggestions** enabled, the keyboard shows one stacked suggestion. The number beside ↕ tells you how many rows it contains. Drag vertically to review the rows without moving the writing sheet. Tap to insert one LaTeX `cases` block, or use **Copy suggestion** to copy it. The formula delimiter preference applies once to the whole block. As with other formulas, a stroke selection targets an ink replacement instead of document insertion.
+
+This is an opt-in development build. Use a separate, trusted [demo directory](https://github.com/InkCommons/inkcommons.github.io/tree/9495dcbc591d280206195f447f27841ebb3300c8/recognition/demo) containing the five reader files above plus `system-rows.mjs`, `math-279.wasm` and `notices.txt`. Staging verifies both additional code hashes and bundles the notices. The optional module is separate from the ordinary `math.wasm`. A missing reading or runtime failure falls back to the ordinary reader. Auto and the other modes keep their existing readers.
+
+From the Inputs root, run the network smoke test with synthetic ink before considering installation:
+
+```sh
+INKCOMMONS_RECOGNIZER_DIR=/path/to/recognition/demo \
+INKCOMMONS_BUILD_DIR="$(mktemp -d)" \
+INKCOMMONS_SYSTEMS_PREVIEW=1 sh desktop/macos/smoke.sh
+```
+
+This exercises the WKWebView bridge and sanitized system markup without registering an input method. Unset the preview variable and rebuild to remove the optional assets. This does not change an already installed keyboard.
+
 The engine and model are downloaded at startup from the public InkCommons demo and Hugging Face, as in the Android prototype. Ink is submitted to the recognizer inside WebKit, not intentionally sent to these servers; remote code and model versions are not pinned. The local HTTP listener binds only to loopback and serves fixed static files, never ink. This is not a security-audited or offline package.
 
 ## Linux: IBus development prototype

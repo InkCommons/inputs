@@ -3,6 +3,24 @@ import Foundation
 
 /// Manual network smoke test. Uses only synthetic ink provided as a JSON file.
 @main struct RecognitionSmoke {
+    static func slopedSystem() -> [[[String: Double]]] {
+        let brace: [(Double, Double)] = [(15,0),(7.5,15),(7.5,60),(0,75),(7.5,90),(7.5,135),(15,150)]
+        let equation: [[(Double, Double)]] = [
+            [(23,0),(30,23)], [(31,0),(22,23)], [(39,9),(53,9)], [(39,14),(53,14)], [(57,7),(65,0),(65,23)]
+        ]
+        var ink = [brace.map { ["x": $0.0, "y": $0.1] }]
+        for row in [2, 0, 1] {
+            for path in equation {
+                ink.append(path.map { point in
+                    let left = 27 + (point.0 - 22) * 1.85
+                    let top = 4 + 50 * Double(row) + point.1 * 1.85 + left * 0.16
+                    return ["x": left, "y": top]
+                })
+            }
+        }
+        return ink
+    }
+
     static func main() throws {
         guard CommandLine.arguments.count == 3 else { fatalError("Expected resource directory and synthetic ink JSON") }
         let strokes = try JSONSerialization.jsonObject(with: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2]))) as! [[[String: Double]]]
@@ -33,11 +51,26 @@ import Foundation
             }
         }
         engine.onResult = { generation, candidates, mathmls, error in
+            if generation == 8 {
+                let expected = "\\begin{cases}x = 1 \\\\ x = 1 \\\\ x = 1\\end{cases}"
+                guard error == nil, candidates == [expected],
+                      let markup = mathmls[expected], markup.contains("<mtable>"),
+                      markup.components(separatedBy: "<mtr><mtd>").count == 4,
+                      !markup.contains("data-symbol") else {
+                    fputs("Sloped system or sanitized MathML missing\n", stderr); exit(1)
+                }
+                print("Sloped system recognized as a single suggestion"); fflush(stdout); exit(0)
+            }
             if generation == 7 {
                 guard error == nil, candidates.first.map({ $0.contains("\\frac") && $0.contains("1 + x") }) == true, !mathmls.isEmpty else {
                     fputs("Mixed synthetic fraction was not proposed: \(error ?? "unknown")\n", stderr); exit(1)
                 }
-                print("Mixed synthetic fraction prioritized"); fflush(stdout); exit(0)
+                print("Mixed synthetic fraction prioritized"); fflush(stdout)
+                if ProcessInfo.processInfo.environment["INKCOMMONS_SYSTEMS_PREVIEW"] == "1" {
+                    engine.submit(strokes: slopedSystem(), generation: 8, outputType: "formula")
+                    return
+                }
+                exit(0)
             }
             guard generation >= 1, generation <= UInt64(types.count), error == nil, !candidates.isEmpty else {
                 fputs("Recognition returned no candidates: \(error ?? "unknown")\n", stderr); exit(1)

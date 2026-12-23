@@ -23,6 +23,10 @@ final class AssetServer {
             sources += [("model.js", "text/javascript"), ("math.mjs", "text/javascript"),
                         ("recognizer.mjs", "text/javascript"), ("math.wasm", "application/wasm"),
                         ("recognizer.wasm", "application/wasm")]
+            if FileManager.default.fileExists(atPath: resourceURL.appendingPathComponent("systems.mjs").path) {
+                sources += [("systems.mjs", "text/javascript"), ("system-rows.mjs", "text/javascript"),
+                            ("math-279.wasm", "application/wasm")]
+            }
         }
         for (name, type) in sources {
             files["/" + name] = (try Data(contentsOf: resourceURL.appendingPathComponent(name)), type)

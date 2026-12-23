@@ -24,8 +24,13 @@ self.onmessage = async ({ data }) => {
       return value;
     };
     if (type === 'formula') {
-      const formulaReader = await module.loadFormulaReader(false);
-      result = remember(await formulaReader.recognize(data.strokes, { maxCandidates: 16 }));
+      const system = await module.readFormulaSystem?.(data.strokes).catch(() => null);
+      if (system) {
+        result = remember({ candidates: [system] });
+      } else {
+        const formulaReader = await module.loadFormulaReader(false);
+        result = remember(await formulaReader.recognize(data.strokes, { maxCandidates: 16 }));
+      }
     } else if (type === 'inline-math' || type === 'alphanumeric') {
       const mathReader = await module.loadMathReader(false);
       result = await mathReader.recognize(data.strokes, { outputType: type, maxCandidates: 4 });

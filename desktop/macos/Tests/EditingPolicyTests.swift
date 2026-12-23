@@ -18,6 +18,10 @@ import Foundation
         precondition(EditingPolicy.formula("x+1", outputType: "formula", delimiters: "display") == "$$x+1$$")
         precondition(EditingPolicy.formula("text $x$", outputType: "auto", delimiters: "display") == "text $x$")
         precondition(EditingPolicy.formula("", outputType: "formula", delimiters: "inline") == "")
+        let system = #"\begin{cases}x = 1 \\ y = 2\end{cases}"#
+        let display = EditingPolicy.formula(system, outputType: "formula", delimiters: "display")
+        precondition(display == "$$" + system + "$$")
+        precondition(candidate(display, true, NSRange(location: 0, length: 0), 0) == display)
         let combined = "ae\u{301}"
         precondition(EditingPolicy.backspaceRange(selection: NSRange(location: 3, length: 0), preceding: combined, precedingStart: 0) == NSRange(location: 1, length: 2))
         precondition(EditingPolicy.backspaceRange(selection: NSRange(location: 1, length: 2), preceding: "", precedingStart: 0) == NSRange(location: 1, length: 2))
