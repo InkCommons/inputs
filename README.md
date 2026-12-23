@@ -32,7 +32,7 @@ The screenshot shows an earlier Android layout, before the Space button moved be
 
 ## Desktop prototypes
 
-Work on native system input methods for macOS, Linux and Windows is tracked in [desktop/README.md](desktop/README.md). The macOS InputMethodKit and Linux IBus adapters are early development prototypes; the Windows adapter is still to be implemented.
+Work on native system input methods for macOS, Linux and Windows is tracked in [desktop/README.md](desktop/README.md). The macOS InputMethodKit, Linux Wayland and Linux IBus adapters are early development prototypes; the Windows adapter is still to be implemented.
 
 ![macOS handwriting panel with synthetic text and a rendered equation](docs/screenshots/macos-writing-synthetic.png)
 
