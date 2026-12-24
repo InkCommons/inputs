@@ -19,9 +19,10 @@ class PanelSettingsTest(unittest.TestCase):
 
     def test_defaults_then_saved_values(self):
         self.assertEqual(panel_settings.load(), DEFAULTS)
-        self.assertTrue(panel_settings.save({"edge": "top", "width": 900, "height": 260, "other": 1}))
-        self.assertEqual(json.loads(self.file.read_text()), {"edge": "top", "width": 900, "height": 260})
-        self.assertEqual(panel_settings.load(), {"edge": "top", "width": 900, "height": 260})
+        changed = dict(DEFAULTS, edge="top", width=900, height=260, trailing_space=False)
+        self.assertTrue(panel_settings.save(dict(changed, other=1)))
+        self.assertEqual(json.loads(self.file.read_text()), changed)
+        self.assertEqual(panel_settings.load(), changed)
 
     def test_invalid_files_and_values_fall_back_to_defaults(self):
         self.file.parent.mkdir(parents=True)
@@ -29,8 +30,8 @@ class PanelSettingsTest(unittest.TestCase):
                         json.dumps({"width": "800", "height": 10 ** 6})):
             self.file.write_text(content)
             self.assertEqual(panel_settings.load(), DEFAULTS, content)
-        self.file.write_text(json.dumps({"height": 420}))
-        self.assertEqual(panel_settings.load(), dict(DEFAULTS, height=420))
+        self.file.write_text(json.dumps({"height": 420, "auto_recognize": False, "trailing_space": 0}))
+        self.assertEqual(panel_settings.load(), dict(DEFAULTS, height=420, auto_recognize=False))
 
     def test_unwritable_directory(self):
         self.file.parent.write_text("not a directory")

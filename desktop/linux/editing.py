@@ -7,6 +7,20 @@ from gi.repository import GLib
 _CLUSTER = GLib.Regex.new(r"(\X)", GLib.RegexCompileFlags.OPTIMIZE, 0)
 
 
+# Letters, marks and digits, joined by apostrophes or hyphens, as on macOS.
+_WORD = GLib.Regex.new(r"^[\p{L}\p{M}\p{N}]+(?:['’\-][\p{L}\p{M}\p{N}]+)*$", 0, 0)
+
+
+def is_word(text):
+    """True for a candidate that a trailing space may follow, such as "l’été"."""
+    return bool(text) and _WORD.match(text, 0)[0]
+
+
+def at_end(surrounding, cursor, anchor):
+    """True when the cursor is at the end of the reported text, with no selection."""
+    return cursor == anchor == len(surrounding)
+
+
 def last_cluster_length(text):
     """UTF-8 length in bytes of the last user-perceived character of ``text``."""
     clusters = [piece for piece in _CLUSTER.split(text, 0) if piece] if text else []

@@ -3,7 +3,8 @@
 A front end mixes ``InkController`` into its class, calls ``init_controller``
 and implements ``commit(text)``, which must insert text only into the client
 that is focused now, and ``delete_previous()``, which deletes the selection or
-the character before the cursor in that client. Focus changes call
+the character before the cursor in that client. ``cursor_at_end()`` tells
+whether the cursor is known to be at the end of the text. Focus changes call
 ``focus_in``/``focus_out`` and content type changes call
 ``set_content_sensitive``.
 """
@@ -13,6 +14,7 @@ from panel import WritingPanel  # Selects the GTK and WebKitGTK versions first.
 from gi.repository import GLib, WebKit2  # noqa: E402
 
 from asset_server import AssetServer  # noqa: E402
+from editing import is_word  # noqa: E402
 from session import Session  # noqa: E402
 
 
@@ -43,6 +45,15 @@ class InkController:
 
     def delete_previous(self):
         raise NotImplementedError
+
+    def cursor_at_end(self):
+        return False
+
+    def settings_changed(self):
+        if self.panel.settings["auto_recognize"]:
+            self.schedule()
+        else:
+            self.cancel()
 
     def policy(self, _web, decision, kind):
         if kind == WebKit2.PolicyDecisionType.NAVIGATION_ACTION:
@@ -126,7 +137,7 @@ class InkController:
         self.session.append(stroke); self.schedule()
 
     def schedule(self):
-        if self.pending is None and self.session.active and not self.session.sensitive and self.session.strokes and not self.panel.current and self.panel.erase_previous is None:
+        if self.pending is None and self.panel.settings["auto_recognize"] and self.session.active and not self.session.sensitive and self.session.strokes and not self.panel.current and self.panel.erase_previous is None:
             self.pending = GLib.timeout_add(1200, self.recognize)
 
     def recognize(self):
@@ -153,6 +164,8 @@ class InkController:
 
     def insert(self, text):
         if not self.panel.current and self.panel.erase_previous is None and text in self.candidates and self.session.may_commit(self.candidate_generation, text):
+            if self.panel.settings["trailing_space"] and is_word(text) and self.cursor_at_end():
+                text += " "
             self.commit(text); self.clear()
 
     def insert_space(self):

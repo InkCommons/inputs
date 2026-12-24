@@ -1,6 +1,6 @@
 import unittest
 
-from editing import backspace_span, last_cluster_length
+from editing import at_end, backspace_span, is_word, last_cluster_length
 
 
 class BackspaceTest(unittest.TestCase):
@@ -23,6 +23,20 @@ class BackspaceTest(unittest.TestCase):
         self.assertIsNone(backspace_span(text, 3, 3))  # Past the end.
         self.assertIsNone(backspace_span(text, 1, 1))  # Inside a character.
         self.assertIsNone(backspace_span(text, 2, 1))  # Selection splits a character.
+
+
+class TrailingSpaceTest(unittest.TestCase):
+    def test_words_take_a_trailing_space(self):
+        for text in ("bonjour", "l’été", "aujourd'hui", "peut-être", "e\u0301te\u0301", "42", "x²"):
+            self.assertTrue(is_word(text), text)
+        for text in ("", "a b", "x+1", "-a", "a-", "\\frac{1}{2}", "👍", "bonjour."):
+            self.assertFalse(is_word(text), text)
+
+    def test_only_at_the_end_without_selection(self):
+        self.assertTrue(at_end(b"", 0, 0))
+        self.assertTrue(at_end("le ".encode(), 3, 3))
+        self.assertFalse(at_end("le ".encode(), 2, 2))
+        self.assertFalse(at_end("le ".encode(), 3, 0))
 
 
 if __name__ == "__main__":

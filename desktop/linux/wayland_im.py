@@ -244,6 +244,13 @@ class InputMethod(Connection):
                 os.close(fd)
 
     @property
+    def fresh_surrounding(self):
+        """The surrounding text if it reflects every edit sent so far, else None."""
+        if self._awaiting_done or self._surrounding_stale or self._queue:
+            return None
+        return self.surrounding
+
+    @property
     def can_press_keys(self):
         return self._keyboard_manager is not None and self.keymap is not None
 

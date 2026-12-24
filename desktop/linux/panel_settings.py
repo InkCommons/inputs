@@ -1,11 +1,14 @@
-"""Panel size and edge, kept between runs in the user's configuration directory."""
+"""Panel settings, kept between runs in the user's configuration directory."""
 import json
 import os
 from pathlib import Path
 
 from gi.repository import GLib
 
-DEFAULTS = {"edge": "bottom", "width": 700, "height": 300}
+DEFAULTS = {"edge": "bottom", "width": 700, "height": 300,
+            # As on macOS: recognize after a pause, and add a space after a
+            # word inserted at the end of the text.
+            "auto_recognize": True, "trailing_space": True}
 
 
 def path():
@@ -23,6 +26,9 @@ def load():
         return settings
     if saved.get("edge") in ("top", "bottom"):
         settings["edge"] = saved["edge"]
+    for key in ("auto_recognize", "trailing_space"):
+        if isinstance(saved.get(key), bool):
+            settings[key] = saved[key]
     for key in ("width", "height"):
         value = saved.get(key)
         if isinstance(value, int) and not isinstance(value, bool) and 100 <= value <= 10000:
