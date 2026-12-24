@@ -1,6 +1,7 @@
 """Exercise the GTK panel with synthetic events and no IBus or model connection."""
 from pathlib import Path
 import sys
+import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -8,6 +9,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inkcommons_ibus as app
 import panel as panel_module
+import panel_settings
 
 
 def event(x, y):
@@ -16,7 +18,13 @@ def event(x, y):
 
 class ToolbarTests(unittest.TestCase):
     def setUp(self):
-        self.engine = Mock(session=app.Session(), content_sensitive=False)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.settings_file = Path(directory.name) / "linux-panel.json"
+        settings_path = patch.object(panel_settings, "path", lambda: self.settings_file)
+        settings_path.start()
+        self.addCleanup(settings_path.stop)
+        self.engine = Mock(session=app.Session(), content_sensitive=False, pending=None)
         self.engine.session.activate()
         with patch.object(panel_module, "WebKit2", SimpleNamespace(WebView=app.Gtk.DrawingArea)):
             self.panel = app.WritingPanel(self.engine)
@@ -144,6 +152,61 @@ class ToolbarTests(unittest.TestCase):
         self.assertFalse(panel.minimized)
         self.assertTrue(panel.box.get_visible())
         self.assertFalse(panel.restore.get_visible())
+
+    def test_settings_row(self):
+        panel = self.panel
+        panel.reveal()
+        self.assertFalse(panel.settings_row.get_visible())
+        panel.show_settings.clicked()
+        self.assertTrue(panel.settings_row.get_visible())
+        for check in panel.setting_checks.values():
+            self.assertFalse(check.get_can_focus())
+            self.assertTrue(check.get_active())  # Defaults, as on macOS.
+        panel.setting_checks["trailing_space"].set_active(False)
+        self.assertEqual(panel_settings.load()["trailing_space"], False)
+        self.engine.settings_changed.assert_called_once_with()
+        panel.show_settings.clicked()
+        self.assertFalse(panel.settings_row.get_visible())
+
+    def test_automatic_recognition_setting(self):
+        engine = self.engine
+        engine.session.append([dict(x=10, y=10)])
+        self.panel.settings["auto_recognize"] = False
+        app.InkController.schedule(engine)
+        self.assertIsNone(engine.pending)
+        self.panel.settings["auto_recognize"] = True
+        engine.schedule = lambda: app.InkController.schedule(engine)
+        engine.cancel = lambda: app.InkController.cancel(engine)
+        app.InkController.settings_changed(engine)
+        self.assertIsNotNone(engine.pending)
+        self.panel.settings["auto_recognize"] = False
+        app.InkController.settings_changed(engine)
+        self.assertIsNone(engine.pending)
+
+    def test_trailing_space_after_a_word_at_the_end(self):
+        engine = self.engine
+        engine.clear = lambda: app.InkController.clear(engine)
+        engine.invalidate_candidates = lambda: None
+        engine.cancel = lambda: None
+        for candidate, at_end, enabled, expected in (
+                ("bonjour", True, True, "bonjour "), ("x+1", True, True, "x+1"),
+                ("bonjour", False, True, "bonjour"), ("bonjour", True, False, "bonjour")):
+            engine.session.append([dict(x=10, y=10)])
+            engine.candidates, engine.candidate_generation = [candidate], engine.session.generation
+            engine.cursor_at_end = lambda value=at_end: value
+            self.panel.settings["trailing_space"] = enabled
+            engine.commit.reset_mock()
+            app.InkController.insert(engine, candidate)
+            engine.commit.assert_called_once_with(expected)
+
+    def test_ibus_end_of_text_needs_surrounding_support(self):
+        engine = Mock(capabilities=0)
+        engine.get_surrounding_text.return_value = (app.IBus.Text.new_from_string("le"), 2, 2)
+        self.assertFalse(app.InkEngine.cursor_at_end(engine))
+        engine.capabilities = app.IBus.Capabilite.SURROUNDING_TEXT
+        self.assertTrue(app.InkEngine.cursor_at_end(engine))
+        engine.get_surrounding_text.return_value = (app.IBus.Text.new_from_string("le"), 1, 1)
+        self.assertFalse(app.InkEngine.cursor_at_end(engine))
 
     def test_clear_discards_unfinished_stroke(self):
         self.panel.down(None, event(10, 10))

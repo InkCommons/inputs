@@ -26,7 +26,7 @@ It has a multi-line area, a single-line field and a password field.
 
 Write with the touchpad or mouse (hold the button while drawing), or with a pen tablet if one is connected.
 
-1. **Insertion.** In the sample editor, write a short word, wait for the suggestions (or press **Recognize**), click one. The word appears at the cursor and the sheet clears. **Space** inserts a space.
+1. **Insertion.** In the sample editor, write a short word, wait for the suggestions (or press **Recognize**), click one. The word appears at the cursor followed by a space, and the sheet clears. **Space** inserts a space. In the middle of a text, or for a candidate such as `x+1`, no space is added.
 2. **Focus.** Clicking or drawing on the panel must not take the focus from the text field: the cursor keeps blinking in the field and the panel stays visible. Pending ink must survive a click on the panel.
 3. **Changing field.** With ink on the sheet, click another text field: the ink and suggestions are discarded and nothing is inserted into either field.
 4. **Password field.** Focus the password field: the panel must disappear, and come back in an ordinary field.
@@ -34,7 +34,8 @@ Write with the touchpad or mouse (hold the button while drawing), or with a pen 
 6. **Other applications.** Repeat 1–3 in Firefox (a form field or the address bar), the COSMIC text editor and the COSMIC terminal. Note which ones receive text: applications must support the Wayland text-input-v3 protocol. Chromium-based applications need `--enable-wayland-ime --wayland-text-input-version=3`.
 7. **Line break and backspace.** In the multi-line area, **↵** starts a new line without inserting pending ink. **⌫** deletes the character before the cursor, a selected range as a whole, and, at the start of a line, the line break (the two lines join). After using **⌫** at the start of a line, type on the physical keyboard: the layout (for example AZERTY) must be unchanged. In the password field neither key may do anything. Repeat **⌫** in Firefox and the COSMIC text editor.
 8. **Panel position and size.** **⇅** moves the panel between the bottom and top edges when it covers the field. Drag the handle on the panel's free edge: away from the screen edge makes it taller, outwards makes it wider on both sides, and it cannot grow beyond the screen. Stop and restart the input method: the panel comes back on the same edge with the same size. Drawing still works after a resize. **⌄** shrinks the panel to a small **✎** tab without losing the ink; clicking another field keeps it minimized; clicking the tab brings the panel back at its size, and the text field keeps the focus throughout.
-9. **Pen tablet (when one is connected).** Strokes should follow the pen tip. Pressure is recorded with the ink but not drawn; it is not yet visible in the panel.
+9. **Settings.** **⚙** shows two settings. With **Recognize automatically** off, suggestions only appear after **Recognize**. With **Space after a word** off, no space follows an inserted word. Opening the settings must not take the focus from the text field. Both settings are kept after a restart.
+10. **Pen tablet (when one is connected).** Strokes should follow the pen tip. Pressure is recorded with the ink but not drawn; it is not yet visible in the panel.
 
 Please note for each check: application, result, and anything unexpected (e.g. focus lost, panel not shown, text inserted twice).
 

@@ -4,7 +4,8 @@ Run by ``wayland-test.sh`` inside a private headless sway session. The
 recognizer is replaced by a stub, so no network or handwriting is used: the
 test checks activation, the non-focusing layer panel, a synthetic pointer
 stroke, insertion through text-input-v3, the line break and backspace keys,
-the protected-field rule, and resizing, moving and minimizing the panel.
+the protected-field rule, resizing, moving and minimizing the panel, and the
+trailing space setting.
 """
 import json
 import os
@@ -18,6 +19,7 @@ os.environ.setdefault("GDK_BACKEND", "wayland")
 
 import panel as panel_module  # noqa: E402
 import panel_settings  # noqa: E402
+from editing import is_word  # noqa: E402
 from gi.repository import GLib, GObject, Gtk  # noqa: E402
 import controller  # noqa: E402
 import inkcommons_wayland as app  # noqa: E402
@@ -136,8 +138,7 @@ def stroke_kept_focus():
     ink.candidates = ["bonjour"]
     ink.candidate_generation = ink.session.generation
     expected["text"] = "bonjour "
-    ink.insert("bonjour")
-    ink.insert_space()
+    ink.insert("bonjour")  # The trailing space setting adds the space.
     return True
 
 
@@ -150,7 +151,8 @@ def recognized():
     print("Wayland synthetic recognition:", ", ".join(ink.candidates), flush=True)
     expected["text"] = ink.candidates[0] + " "
     ink.insert(ink.candidates[0])
-    ink.insert_space()
+    if not is_word(ink.candidates[0]):
+        ink.insert_space()
     return True
 
 
@@ -303,6 +305,19 @@ def restored_from_tab():
         return False
     check(editor_state.get("focus") == "entry" and ink.session.active and len(ink.session.strokes) == 1,
           "the tab restored the panel at %s with its ink, and the field kept the focus" % (size,))
+    ink.panel.show_settings.clicked()
+    ink.panel.setting_checks["trailing_space"].set_active(False)
+    ink.candidates, ink.candidate_generation = ["ok"], ink.session.generation
+    ink.insert("ok")
+    return True
+
+
+@step
+def no_trailing_space_when_disabled():
+    if editor_state.get("entry") != "ok":
+        return False
+    check(not panel_settings.load()["trailing_space"] and editor_state.get("focus") == "entry",
+          "with the setting off, a word is inserted without a space and the setting is saved")
     return True
 
 

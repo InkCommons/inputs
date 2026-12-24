@@ -156,7 +156,9 @@ class InputMethodTest(unittest.TestCase):
         text = "x e\u0301".encode()
         self.deliver(fake, im, (2, _string(text.decode()) + struct.pack("=II", len(text), len(text))), (5, b""))
         self.assertEqual(im.surrounding, (text, len(text), len(text)))
+        self.assertEqual(im.fresh_surrounding, im.surrounding)
         self.assertTrue(im.delete_before_cursor())  # The whole accented letter.
+        self.assertIsNone(im.fresh_surrounding)  # Until the client reports the result.
         # The next deletion waits for the client's new surrounding text.
         self.assertTrue(im.delete_before_cursor())
         self.assertTrue(im.queued)
@@ -200,6 +202,7 @@ class InputMethodTest(unittest.TestCase):
         # GTK reports the paragraph after a line break: the cursor is at 0.
         self.deliver(fake, im, (0, b""), (2, _string("") + struct.pack("=II", 0, 0)), (5, b""))
         self.assertTrue(im.delete_before_cursor())
+        self.assertIsNone(im.fresh_surrounding)
         self.assertTrue(im.delete_before_cursor())  # Stale text: another key press.
         self.assertFalse(im.queued)
         self.deliver(fake, im, (2, _string("ab") + struct.pack("=II", 2, 2)), (5, b""))

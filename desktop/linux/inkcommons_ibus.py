@@ -18,7 +18,17 @@ class InkEngine(InkController, IBus.Engine):
 
     def __init__(self, **kwargs):
         IBus.Engine.__init__(self, **kwargs)
+        self.capabilities = 0
         self.init_controller()
+
+    def do_set_capabilities(self, capabilities):
+        self.capabilities = capabilities
+
+    def cursor_at_end(self):
+        if not self.capabilities & IBus.Capabilite.SURROUNDING_TEXT:
+            return False
+        text, cursor, anchor = self.get_surrounding_text()
+        return cursor == anchor == len(text.get_text())
 
     def do_destroy(self):
         self.close_controller()

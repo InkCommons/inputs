@@ -50,7 +50,7 @@ class WritingPanel(Gtk.Window):
         self.resize_start = None
         self.minimized = False
         self.layer = layer_shell()
-        self.settings = panel_settings.load() if self.layer is not None else dict(panel_settings.DEFAULTS)
+        self.settings = panel_settings.load()
         self.set_default_size(panel_settings.DEFAULTS["width"], panel_settings.DEFAULTS["height"])
         if self.layer is not None:
             # A layer surface without keyboard interactivity receives pointer
@@ -179,6 +179,29 @@ class WritingPanel(Gtk.Window):
         self.minimize.get_accessible().set_name("Minimize panel")
         self.minimize.connect("clicked", lambda _button: self.set_minimized(True))
         controls.pack_end(self.minimize, False, False, 0)
+        self.show_settings = Gtk.ToggleButton(label="⚙")
+        self.show_settings.set_can_focus(False)
+        self.show_settings.set_tooltip_text("Settings")
+        self.show_settings.get_accessible().set_name("Settings")
+        controls.pack_end(self.show_settings, False, False, 0)
+        # An inline row rather than a popup menu, whose grab could take the
+        # keyboard focus from the text field.
+        self.settings_row = Gtk.Box(spacing=12)
+        self.settings_row.set_no_show_all(True)
+        self.setting_checks = {}
+        for key, label, tooltip in (
+                ("auto_recognize", "Recognize automatically", "Recognize after a pause in writing; otherwise press Recognize"),
+                ("trailing_space", "Space after a word",
+                 "Add a space after a word inserted at the end of the text")):
+            check = Gtk.CheckButton(label=label)
+            check.set_can_focus(False)
+            check.set_tooltip_text(tooltip)
+            check.set_active(self.settings[key])
+            check.connect("toggled", self.setting_toggled, key)
+            check.show()
+            self.settings_row.pack_start(check, False, False, 0)
+            self.setting_checks[key] = check
+        self.show_settings.connect("toggled", lambda button: self.settings_row.set_visible(button.get_active()))
         if self.layer is not None:
             # Layer surfaces cannot be dragged; move the panel to the other edge.
             self.move_edge = Gtk.Button(label="⇅")
@@ -189,6 +212,7 @@ class WritingPanel(Gtk.Window):
             controls.pack_end(self.move_edge, False, False, 0)
         self.status = Gtk.Label(label="Loading recognition…")
         box.pack_start(self.status, False, False, 0)
+        box.pack_start(self.settings_row, False, False, 0)
         box.pack_start(controls, False, False, 0)
         # WebKit is an internal worker host; it never receives native methods.
         self.web = WebKit2.WebView()
@@ -210,6 +234,11 @@ class WritingPanel(Gtk.Window):
         button.get_accessible().set_name(name)
         button.connect("clicked", lambda _button: action())
         return button
+
+    def setting_toggled(self, check, key):
+        self.settings[key] = check.get_active()
+        panel_settings.save(self.settings)
+        self.owner.settings_changed()
 
     def anchored_bottom(self):
         return self.layer.get_anchor(self, self.layer.Edge.BOTTOM)

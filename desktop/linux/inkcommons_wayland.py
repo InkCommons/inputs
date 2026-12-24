@@ -13,6 +13,7 @@ os.environ.setdefault("GDK_BACKEND", "wayland")
 
 from controller import InkController  # noqa: E402  (selects GTK versions)
 from gi.repository import GLib, Gtk  # noqa: E402
+from editing import at_end  # noqa: E402
 from wayland_im import InputMethod, ProtocolError  # noqa: E402
 
 
@@ -61,6 +62,10 @@ class WaylandInk(InkController):
         elif self.im.queued and self.flush_source is None:
             # Clients that never answer a commit must not hold queued text forever.
             self.flush_source = GLib.timeout_add(250, self.flush)
+
+    def cursor_at_end(self):
+        surrounding = self.im.fresh_surrounding
+        return surrounding is not None and at_end(*surrounding)
 
     def delete_previous(self):
         if not self.im.delete_before_cursor():
