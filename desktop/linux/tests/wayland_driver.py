@@ -11,6 +11,7 @@ import json
 import os
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[1]
@@ -149,9 +150,10 @@ def recognized():
     if not ink.candidates:
         return False
     print("Wayland synthetic recognition:", ", ".join(ink.candidates), flush=True)
-    expected["text"] = ink.candidates[0] + " "
-    ink.insert(ink.candidates[0])
-    if not is_word(ink.candidates[0]):
+    candidate = ink.candidates[0]
+    expected["text"] = candidate + " "
+    ink.insert(candidate)
+    if not is_word(candidate):
         ink.insert_space()
     return True
 
@@ -331,7 +333,13 @@ def advance():
         failures.append("timed out in " + steps[0].__name__)
         print("FAILED: timed out in", steps[0].__name__, "editor:", editor_state, flush=True)
         Gtk.main_quit(); return False
-    if steps[0]():
+    try:
+        done = steps[0]()
+    except Exception:  # An exception would remove this timer and hang the test.
+        traceback.print_exc()
+        failures.append("error in " + steps[0].__name__)
+        Gtk.main_quit(); return False
+    if done:
         steps.pop(0)
         started[0] = GLib.get_monotonic_time()  # Each step has its own time limit.
     return True
