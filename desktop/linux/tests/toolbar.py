@@ -118,6 +118,33 @@ class ToolbarTests(unittest.TestCase):
             ((app.IBus.KEY_BackSpace, app.BACKSPACE_KEYCODE, 0),),
             ((app.IBus.KEY_BackSpace, app.BACKSPACE_KEYCODE, app.IBus.ModifierType.RELEASE_MASK),)])
 
+    def test_minimized_panel_keeps_ink_across_fields(self):
+        panel, engine = self.panel, self.engine
+        engine.session.append([dict(x=10, y=10)])
+        panel.reveal()
+        self.assertTrue(panel.box.get_visible())
+        self.assertFalse(panel.restore.get_visible())
+        self.assertFalse(panel.minimize.get_can_focus() or panel.restore.get_can_focus())
+        panel.down(None, event(20, 20))
+        panel.minimize.clicked()
+        self.assertTrue(panel.minimized)
+        self.assertEqual(panel.current, [])  # An unfinished stroke is dropped.
+        self.assertFalse(panel.box.get_visible())
+        self.assertTrue(panel.restore.get_visible())
+        self.assertEqual(engine.session.strokes, [[dict(x=10, y=10)]])
+        self.assertTrue(panel.web.get_visible())  # The recognizer host stays mapped.
+        # Another field: the panel comes back minimized.
+        app.InkController.focus_out(engine)
+        self.assertFalse(panel.get_visible())
+        app.InkController.focus_in(engine)
+        self.assertTrue(panel.get_visible())
+        self.assertFalse(panel.box.get_visible())
+        self.assertTrue(panel.restore.get_visible())
+        panel.restore.clicked()
+        self.assertFalse(panel.minimized)
+        self.assertTrue(panel.box.get_visible())
+        self.assertFalse(panel.restore.get_visible())
+
     def test_clear_discards_unfinished_stroke(self):
         self.panel.down(None, event(10, 10))
         app.InkEngine.clear(self.engine)
