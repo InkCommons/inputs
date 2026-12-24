@@ -48,6 +48,7 @@ class WritingPanel(Gtk.Window):
         self.current = []
         self.erase_previous = None
         self.resize_start = None
+        self.minimized = False
         self.layer = layer_shell()
         self.settings = panel_settings.load() if self.layer is not None else dict(panel_settings.DEFAULTS)
         self.set_default_size(panel_settings.DEFAULTS["width"], panel_settings.DEFAULTS["height"])
@@ -68,10 +69,21 @@ class WritingPanel(Gtk.Window):
             self.set_keep_above(True)
             self.set_accept_focus(False)
             self.set_focus_on_map(False)
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(outer)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_border_width(8)
-        self.add(box)
+        outer.pack_start(box, True, True, 0)
         self.box = box
+        # A minimized panel is only this button; it keeps the ink.
+        self.restore = Gtk.Button(label="✎")
+        self.restore.set_can_focus(False)
+        self.restore.set_size_request(56, 40)
+        self.restore.set_tooltip_text("Show the handwriting panel")
+        self.restore.get_accessible().set_name("Show handwriting panel")
+        self.restore.connect("clicked", lambda _button: self.set_minimized(False))
+        self.restore.set_no_show_all(True)
+        outer.pack_start(self.restore, False, False, 0)
         if self.layer is not None:
             # Layer surfaces have no window frame: this handle on the free edge
             # resizes the panel and remembers its size.
@@ -161,6 +173,12 @@ class WritingPanel(Gtk.Window):
         recognize = Gtk.Button(label="Recognize")
         recognize.set_can_focus(False); recognize.connect("clicked", lambda _button: owner.recognize())
         controls.pack_end(recognize, False, False, 0)
+        self.minimize = Gtk.Button(label="⌄")
+        self.minimize.set_can_focus(False)
+        self.minimize.set_tooltip_text("Minimize the panel; the ink is kept")
+        self.minimize.get_accessible().set_name("Minimize panel")
+        self.minimize.connect("clicked", lambda _button: self.set_minimized(True))
+        controls.pack_end(self.minimize, False, False, 0)
         if self.layer is not None:
             # Layer surfaces cannot be dragged; move the panel to the other edge.
             self.move_edge = Gtk.Button(label="⇅")
@@ -176,7 +194,8 @@ class WritingPanel(Gtk.Window):
         self.web = WebKit2.WebView()
         self.web.set_size_request(1, 1)
         self.web.set_opacity(0.0)
-        box.pack_start(self.web, False, False, 0)
+        # Outside the sheet, so that a minimized panel keeps its worker mapped.
+        outer.pack_start(self.web, False, False, 0)
         self.connect("delete-event", lambda *_: (self.hide(), True)[1])
         if self.layer is not None:
             self.place_grip()
@@ -205,7 +224,21 @@ class WritingPanel(Gtk.Window):
 
     def place_grip(self):
         """Keep the resize handle on the edge away from the screen edge."""
-        self.box.reorder_child(self.grip, 0 if self.anchored_bottom() else len(self.box.get_children()) - 2)
+        self.box.reorder_child(self.grip, 0 if self.anchored_bottom() else len(self.box.get_children()) - 1)
+
+    def reveal(self):
+        """Show the panel for a text field, minimized if the writer chose so."""
+        self.show_all()
+        self.box.set_visible(not self.minimized)
+        self.restore.set_visible(self.minimized)
+
+    def set_minimized(self, minimized):
+        if minimized:
+            self.cancel_gesture()
+        self.minimized = minimized
+        self.box.set_visible(not minimized)
+        self.restore.set_visible(minimized)
+        self.resize(1, 1)  # Shrink to the visible contents.
 
     def apply_size(self, width, height):
         # A layer surface follows its contents' size request, not resize().

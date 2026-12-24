@@ -113,7 +113,7 @@ On Wayland compositors that offer input-method-v2 and wlr-layer-shell, such as C
 
 The panel provides a stroke eraser and an optional **Once** setting to return to writing after one gesture. A long press opens the mode choice. **Undo stroke** restores all strokes erased in one gesture. The panel retains up to 128 erasures in memory and clears the history on focus changes or when the sheet is cleared. Linux is still an early prototype and its eraser needs interactive testing on a real desktop.
 
-On Wayland, a handle on the panel's free edge resizes it and **⇅** moves it between the bottom and top edges. The size and edge are kept in the user's configuration directory and restored at the next start.
+On Wayland, a handle on the panel's free edge resizes it and **⇅** moves it between the bottom and top edges. **⌄** minimizes the panel to a small **✎** tab that keeps the ink; the panel stays minimized in other fields until the tab is clicked. The size and edge are kept in the user's configuration directory and restored at the next start.
 
 **↵** next to **Space** inserts a line feed, as on macOS: it does not simulate Return, so a single-line field may ignore it, and pending ink and suggestions stay. **⌫**, at the end of the suggestion row, deletes the selection or the character before the cursor, including a letter with combining accents or an emoji sequence. On Wayland it deletes through the text the application reports around the cursor. At the start of a paragraph, or in an application that does not report its text, it presses BackSpace on a virtual keyboard that uses a copy of the seat's keymap, so the keyboard layout stays the same. With IBus it forwards a BackSpace key event.
 

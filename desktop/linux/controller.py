@@ -93,7 +93,7 @@ class InkController:
         self.session.activate(); self.session.set_sensitive(self.content_sensitive)
         self.invalidate_candidates(); self.panel.cancel_gesture()
         if not self.content_sensitive:
-            self.panel.show_all()
+            self.panel.reveal()
 
     def focus_out(self):
         self.session.deactivate(); self.cancel(); self.invalidate_candidates()
@@ -106,7 +106,7 @@ class InkController:
         if sensitive:
             self.panel.hide()
         elif self.session.active:
-            self.panel.show_all()
+            self.panel.reveal()
 
     def cancel(self):
         if self.pending is not None:

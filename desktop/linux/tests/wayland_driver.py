@@ -4,7 +4,7 @@ Run by ``wayland-test.sh`` inside a private headless sway session. The
 recognizer is replaced by a stub, so no network or handwriting is used: the
 test checks activation, the non-focusing layer panel, a synthetic pointer
 stroke, insertion through text-input-v3, the line break and backspace keys,
-the protected-field rule, and resizing and moving the panel.
+the protected-field rule, and resizing, moving and minimizing the panel.
 """
 import json
 import os
@@ -277,6 +277,32 @@ def shrunk():
     if not near(size, expected["size"]) or not near((saved["width"], saved["height"]), size):
         return False
     check(saved["edge"] == "top", "dragging the handle towards the top edge shrank the panel to %s" % (size,))
+    ink.session.append([dict(x=30, y=30, t=0)])
+    ink.panel.minimize.clicked()
+    return True
+
+
+@step
+def minimized():
+    width, height = ink.panel.get_allocated_width(), ink.panel.get_allocated_height()
+    if width > 100 or height > 80:
+        return False
+    check(len(ink.session.strokes) == 1, "minimizing shrank the panel to %dx%d and kept the ink" % (width, height))
+    # Click the small tab at the top center with the pointer.
+    x, y = output_size()[0] // 2, panel_module.MARGIN + height // 2
+    pointer.move(x, y)
+    pointer.button(True)
+    pointer.button(False)
+    return True
+
+
+@step
+def restored_from_tab():
+    size = (ink.panel.get_allocated_width(), ink.panel.get_allocated_height())
+    if ink.panel.minimized or not near(size, expected["size"]):
+        return False
+    check(editor_state.get("focus") == "entry" and ink.session.active and len(ink.session.strokes) == 1,
+          "the tab restored the panel at %s with its ink, and the field kept the focus" % (size,))
     return True
 
 
