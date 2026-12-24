@@ -17,11 +17,15 @@ BTN_LEFT = 0x110
 
 
 class VirtualKeyboard(Connection):
-    """Keyboard device from zwp_virtual_keyboard_v1; it sends no key events."""
+    """Keyboard device from zwp_virtual_keyboard_v1; it sends no key events.
 
-    KEYMAP = (b'xkb_keymap { xkb_keycodes "k" { minimum = 8; maximum = 255; <AC01> = 38; }; '
+    Its keymap stands in for the user's: the input method copies the seat's
+    keymap for its own BackSpace key.
+    """
+
+    KEYMAP = (b'xkb_keymap { xkb_keycodes "k" { minimum = 8; maximum = 255; <AC01> = 38; <BKSP> = 22; }; '
               b'xkb_types "k" { include "complete" }; xkb_compatibility "k" { include "complete" }; '
-              b'xkb_symbols "k" { key <AC01> { [ a, A ] }; }; };\0')
+              b'xkb_symbols "k" { key <AC01> { [ a, A ] }; key <BKSP> { [ BackSpace ] }; }; };\0')
 
     def __init__(self, display=None):
         self.connect(display)

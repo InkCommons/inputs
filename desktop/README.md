@@ -113,6 +113,8 @@ On Wayland compositors that offer input-method-v2 and wlr-layer-shell, such as C
 
 The panel provides a stroke eraser and an optional **Once** setting to return to writing after one gesture. A long press opens the mode choice. **Undo stroke** restores all strokes erased in one gesture. The panel retains up to 128 erasures in memory and clears the history on focus changes or when the sheet is cleared. Linux is still an early prototype and its eraser needs interactive testing on a real desktop.
 
+**↵** next to **Space** inserts a line feed, as on macOS: it does not simulate Return, so a single-line field may ignore it, and pending ink and suggestions stay. **⌫**, at the end of the suggestion row, deletes the selection or the character before the cursor, including a letter with combining accents or an emoji sequence. On Wayland it deletes through the text the application reports around the cursor. At the start of a paragraph, or in an application that does not report its text, it presses BackSpace on a virtual keyboard that uses a copy of the seat's keymap, so the keyboard layout stays the same. With IBus it forwards a BackSpace key event.
+
 The adapter has been exercised in an isolated D-Bus/IBus and Xvfb session. With generated ink and a simulated candidate selection, the IBus client received `bonjour`. This is not yet a real desktop, stylus, accessibility or secure-field test. Test dependencies on Debian include `ibus`, `python3-gi`, `python3-gi-cairo`, `gir1.2-ibus-1.0`, `gir1.2-gtk-3.0`, `gir1.2-webkit2-4.1` and `xvfb`. Run:
 
 ```sh

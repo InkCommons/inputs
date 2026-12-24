@@ -10,6 +10,9 @@ from session import Session  # noqa: E402,F401
 from gi.repository import Gtk, IBus  # noqa: E402
 
 
+BACKSPACE_KEYCODE = 14  # Linux evdev code, as used by IBus key events.
+
+
 class InkEngine(InkController, IBus.Engine):
     __gtype_name__ = "InkCommonsIBusEngine"
 
@@ -23,6 +26,12 @@ class InkEngine(InkController, IBus.Engine):
 
     def commit(self, text):
         self.commit_text(IBus.Text.new_from_string(text))
+
+    def delete_previous(self):
+        # IBus clients handle a forwarded BackSpace like a typed one, including
+        # selections and multi-code-point characters.
+        for state in (0, IBus.ModifierType.RELEASE_MASK):
+            self.forward_key_event(IBus.KEY_BackSpace, BACKSPACE_KEYCODE, state)
 
     def do_focus_in(self):
         self.focus_in()

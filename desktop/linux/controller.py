@@ -2,8 +2,10 @@
 
 A front end mixes ``InkController`` into its class, calls ``init_controller``
 and implements ``commit(text)``, which must insert text only into the client
-that is focused now. Focus changes call ``focus_in``/``focus_out`` and content
-type changes call ``set_content_sensitive``.
+that is focused now, and ``delete_previous()``, which deletes the selection or
+the character before the cursor in that client. Focus changes call
+``focus_in``/``focus_out`` and content type changes call
+``set_content_sensitive``.
 """
 import json
 
@@ -37,6 +39,9 @@ class InkController:
         self.panel.destroy()
 
     def commit(self, text):
+        raise NotImplementedError
+
+    def delete_previous(self):
         raise NotImplementedError
 
     def policy(self, _web, decision, kind):
@@ -151,5 +156,17 @@ class InkController:
             self.commit(text); self.clear()
 
     def insert_space(self):
+        self.insert_separator(" ")
+
+    def insert_line_break(self):
+        # A literal line feed: a simulated Return key could submit a form.
+        self.insert_separator("\n")
+
+    def insert_separator(self, text):
+        # Pending ink and suggestions stay: the writer may still choose one.
         if self.session.active and not self.session.sensitive:
-            self.commit(" ")
+            self.commit(text)
+
+    def backspace(self):
+        if self.session.active and not self.session.sensitive:
+            self.delete_previous()

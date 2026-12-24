@@ -82,6 +82,42 @@ class ToolbarTests(unittest.TestCase):
             pen = SimpleNamespace(x=1, y=2, time=3, get_axis=lambda axis, value=returned: value)
             self.assertEqual(app.WritingPanel.point(pen).get("pressure"), expected, returned)
 
+    def test_line_break_and_backspace_keys(self):
+        panel = self.panel
+        for button in (panel.space, panel.line_break, panel.backspace):
+            self.assertFalse(button.get_can_focus())
+        self.assertIs(panel.line_break.get_parent(), panel.space.get_parent())
+        separators = panel.space.get_parent().get_children()
+        self.assertEqual(separators.index(panel.line_break), separators.index(panel.space) + 1)
+        self.assertEqual(panel.line_break.get_accessible().get_name(), "Insert line break")
+        panel.line_break.clicked()
+        panel.backspace.clicked()
+        self.engine.insert_line_break.assert_called_once_with()
+        self.engine.backspace.assert_called_once_with()
+
+    def test_separators_keep_pending_ink(self):
+        engine = self.engine
+        engine.insert_separator = lambda text: app.InkController.insert_separator(engine, text)
+        engine.session.append([dict(x=10, y=10)])
+        generation = engine.session.generation
+        app.InkController.insert_line_break(engine)
+        app.InkController.backspace(engine)
+        engine.commit.assert_called_once_with("\n")
+        engine.delete_previous.assert_called_once_with()
+        self.assertTrue(engine.session.may_commit(generation, "bonjour"))
+        engine.session.set_sensitive(True)
+        app.InkController.insert_line_break(engine)
+        app.InkController.backspace(engine)
+        engine.commit.assert_called_once_with("\n")
+        engine.delete_previous.assert_called_once_with()
+
+    def test_ibus_backspace_is_a_forwarded_key(self):
+        engine = Mock()
+        app.InkEngine.delete_previous(engine)
+        self.assertEqual(engine.forward_key_event.call_args_list, [
+            ((app.IBus.KEY_BackSpace, app.BACKSPACE_KEYCODE, 0),),
+            ((app.IBus.KEY_BackSpace, app.BACKSPACE_KEYCODE, app.IBus.ModifierType.RELEASE_MASK),)])
+
     def test_clear_discards_unfinished_stroke(self):
         self.panel.down(None, event(10, 10))
         app.InkEngine.clear(self.engine)

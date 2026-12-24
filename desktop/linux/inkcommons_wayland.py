@@ -62,6 +62,12 @@ class WaylandInk(InkController):
             # Clients that never answer a commit must not hold queued text forever.
             self.flush_source = GLib.timeout_add(250, self.flush)
 
+    def delete_previous(self):
+        if not self.im.delete_before_cursor():
+            self.panel.status.set_text("This field does not report its text; nothing was deleted")
+        elif self.im.queued and self.flush_source is None:
+            self.flush_source = GLib.timeout_add(250, self.flush)
+
     def flush(self):
         self.flush_source = None
         self.im.flush()

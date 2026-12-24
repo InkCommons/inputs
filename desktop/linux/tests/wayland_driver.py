@@ -3,7 +3,8 @@
 Run by ``wayland-test.sh`` inside a private headless sway session. The
 recognizer is replaced by a stub, so no network or handwriting is used: the
 test checks activation, the non-focusing layer panel, a synthetic pointer
-stroke, insertion through text-input-v3 and the protected-field rule.
+stroke, insertion through text-input-v3, the line break and backspace keys and
+the protected-field rule.
 """
 import json
 import os
@@ -157,6 +158,30 @@ def inserted():
     if editor_state.get("text") != expected.get("text"):
         return False
     check(not ink.session.strokes, "insertion cleared the ink")
+    # The deletions wait for the editor's surrounding text after each commit.
+    ink.panel.line_break.clicked()
+    ink.panel.backspace.clicked()
+    ink.panel.backspace.clicked()
+    expected["text"] = expected["text"][:-1]
+    return True
+
+
+@step
+def line_break_and_backspace():
+    if editor_state.get("text") != expected["text"]:
+        return False
+    check(True, "line break and two backspaces left %r" % expected["text"])
+    ink.commit("xe\u0301")
+    ink.panel.backspace.clicked()
+    expected["text"] += "x"
+    return True
+
+
+@step
+def backspace_deletes_a_whole_character():
+    if editor_state.get("text") != expected["text"]:
+        return False
+    check(True, "backspace deleted a letter with its combining accent")
     editor.stdin.write("focus password\n")
     return True
 
@@ -166,7 +191,7 @@ def password_hides_panel():
     if editor_state.get("focus") != "password" or ink.panel.get_mapped():
         return False
     check(ink.session.sensitive, "a password field marks the session protected")
-    ink.insert_space()
+    ink.insert_space(); ink.insert_line_break(); ink.backspace()
     editor.stdin.write("focus entry\n")
     return True
 
