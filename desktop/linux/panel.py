@@ -8,6 +8,10 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("WebKit2", "4.1")
 from gi.repository import Gdk, Gtk, WebKit2  # noqa: E402
 
+import panel_settings  # noqa: E402
+
+MARGIN = 12  # Distance between the panel and its screen edge.
+
 
 def layer_shell():
     """Return the GtkLayerShell module when the Wayland compositor supports it."""
@@ -43,8 +47,10 @@ class WritingPanel(Gtk.Window):
         self.owner = owner
         self.current = []
         self.erase_previous = None
-        self.set_default_size(700, 300)
+        self.resize_start = None
         self.layer = layer_shell()
+        self.settings = panel_settings.load() if self.layer is not None else dict(panel_settings.DEFAULTS)
+        self.set_default_size(panel_settings.DEFAULTS["width"], panel_settings.DEFAULTS["height"])
         if self.layer is not None:
             # A layer surface without keyboard interactivity receives pointer
             # and tablet input but never takes keyboard focus from the client.
@@ -52,9 +58,11 @@ class WritingPanel(Gtk.Window):
             self.layer.set_namespace(self, "inkcommons-handwriting")
             self.layer.set_layer(self, self.layer.Layer.TOP)
             self.layer.set_keyboard_mode(self, self.layer.KeyboardMode.NONE)
-            self.layer.set_anchor(self, self.layer.Edge.BOTTOM, True)
-            self.layer.set_margin(self, self.layer.Edge.BOTTOM, 12)
-            self.layer.set_margin(self, self.layer.Edge.TOP, 12)
+            bottom = self.settings["edge"] == "bottom"
+            self.layer.set_anchor(self, self.layer.Edge.BOTTOM, bottom)
+            self.layer.set_anchor(self, self.layer.Edge.TOP, not bottom)
+            self.layer.set_margin(self, self.layer.Edge.BOTTOM, MARGIN)
+            self.layer.set_margin(self, self.layer.Edge.TOP, MARGIN)
         else:
             self.set_type_hint(Gdk.WindowTypeHint.UTILITY)
             self.set_keep_above(True)
@@ -63,6 +71,26 @@ class WritingPanel(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_border_width(8)
         self.add(box)
+        self.box = box
+        if self.layer is not None:
+            # Layer surfaces have no window frame: this handle on the free edge
+            # resizes the panel and remembers its size.
+            self.grip = Gtk.EventBox()
+            self.grip.set_tooltip_text("Drag to resize the panel")
+            self.grip.get_accessible().set_name("Resize panel")
+            self.grip.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+                                 | Gdk.EventMask.POINTER_MOTION_MASK)
+            handle = Gtk.DrawingArea()
+            handle.set_size_request(-1, 12)
+            handle.connect("draw", self.draw_grip)
+            self.grip.add(handle)
+            self.grip.connect("realize", lambda widget: widget.get_window().set_cursor(
+                Gdk.Cursor.new_from_name(widget.get_display(), "all-scroll")))
+            self.grip.connect("button-press-event", self.grip_down)
+            self.grip.connect("motion-notify-event", self.grip_move)
+            self.grip.connect("button-release-event", self.grip_up)
+            box.pack_start(self.grip, False, False, 0)
+            self.connect("map", lambda _window: self.fit_to_monitor())
         top = Gtk.Box(spacing=5)
         self.candidates = Gtk.Box(spacing=4)
         candidate_scroll = Gtk.ScrolledWindow()
@@ -150,6 +178,9 @@ class WritingPanel(Gtk.Window):
         self.web.set_opacity(0.0)
         box.pack_start(self.web, False, False, 0)
         self.connect("delete-event", lambda *_: (self.hide(), True)[1])
+        if self.layer is not None:
+            self.place_grip()
+            self.apply_size(self.settings["width"], self.settings["height"])
 
     @staticmethod
     def key(label, name, tooltip, action):
@@ -161,10 +192,87 @@ class WritingPanel(Gtk.Window):
         button.connect("clicked", lambda _button: action())
         return button
 
+    def anchored_bottom(self):
+        return self.layer.get_anchor(self, self.layer.Edge.BOTTOM)
+
     def toggle_edge(self):
-        bottom = self.layer.get_anchor(self, self.layer.Edge.BOTTOM)
+        bottom = self.anchored_bottom()
         self.layer.set_anchor(self, self.layer.Edge.BOTTOM, not bottom)
         self.layer.set_anchor(self, self.layer.Edge.TOP, bottom)
+        self.settings["edge"] = "top" if bottom else "bottom"
+        self.place_grip()
+        panel_settings.save(self.settings)
+
+    def place_grip(self):
+        """Keep the resize handle on the edge away from the screen edge."""
+        self.box.reorder_child(self.grip, 0 if self.anchored_bottom() else len(self.box.get_children()) - 2)
+
+    def apply_size(self, width, height):
+        # A layer surface follows its contents' size request, not resize().
+        self.box.set_size_request(width, height)
+        self.resize(1, 1)
+
+    def size_limits(self):
+        request = self.box.get_size_request()
+        self.box.set_size_request(-1, -1)
+        minimum, _natural = self.get_preferred_size()
+        self.box.set_size_request(*request)
+        maximum = (10000, 10000)
+        window = self.get_window()
+        if window is not None:
+            monitor = self.get_display().get_monitor_at_window(window)
+            if monitor is not None:
+                area = monitor.get_geometry()
+                maximum = (area.width, area.height - 2 * MARGIN)
+        return (minimum.width, minimum.height), (max(maximum[0], minimum.width), max(maximum[1], minimum.height))
+
+    def fit_to_monitor(self):
+        minimum, maximum = self.size_limits()
+        width, height = self.box.get_size_request()
+        fitted = (min(max(width, minimum[0]), maximum[0]), min(max(height, minimum[1]), maximum[1]))
+        if fitted != (width, height):
+            self.apply_size(*fitted)
+
+    def edge_point(self, widget, event):
+        """Pointer position relative to the panel's center and anchored edge."""
+        x, y = widget.translate_coordinates(self, event.x, event.y)
+        width, height = self.get_allocated_width(), self.get_allocated_height()
+        return x - width / 2, (y - height) if self.anchored_bottom() else y
+
+    def grip_down(self, widget, event):
+        if event.button != 1:
+            return False
+        self.resize_start = ((self.get_allocated_width(), self.get_allocated_height()),
+                             self.edge_point(widget, event), self.size_limits())
+        return True
+
+    def grip_move(self, widget, event):
+        if self.resize_start is None:
+            return False
+        size, pointer, (minimum, maximum) = self.resize_start
+        width, height = panel_settings.drag_size(size, pointer, self.edge_point(widget, event),
+                                                 self.anchored_bottom(), minimum, maximum)
+        self.apply_size(width, height)
+        return True
+
+    def grip_up(self, widget, event):
+        if event.button != 1 or self.resize_start is None:
+            return False
+        self.grip_move(widget, event)
+        self.resize_start = None
+        width, height = self.box.get_size_request()
+        self.settings.update(width=width, height=height)
+        panel_settings.save(self.settings)
+        return True
+
+    @staticmethod
+    def draw_grip(widget, cr):
+        color = widget.get_style_context().get_color(widget.get_state_flags())
+        cr.set_source_rgba(color.red, color.green, color.blue, 0.5 * color.alpha)
+        width, height = widget.get_allocated_width(), widget.get_allocated_height()
+        cr.set_line_width(4); cr.set_line_cap(1)
+        cr.move_to(width / 2 - 24, height / 2); cr.line_to(width / 2 + 24, height / 2); cr.stroke()
+        return False
 
     def draw(self, widget, cr):
         area = widget.get_allocation()
