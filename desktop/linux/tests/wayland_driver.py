@@ -3,8 +3,8 @@
 Run by ``wayland-test.sh`` inside a private headless sway session. The
 recognizer is replaced by a stub, so no network or handwriting is used: the
 test checks activation, the non-focusing layer panel, a synthetic pointer
-stroke, insertion through text-input-v3, the line break and backspace keys and
-the protected-field rule.
+stroke, insertion through text-input-v3, the line break and backspace keys,
+the protected-field rule, and resizing and moving the panel.
 """
 import json
 import os
@@ -17,6 +17,7 @@ sys.path.insert(0, str(HERE))
 os.environ.setdefault("GDK_BACKEND", "wayland")
 
 import panel as panel_module  # noqa: E402
+import panel_settings  # noqa: E402
 from gi.repository import GLib, GObject, Gtk  # noqa: E402
 import controller  # noqa: E402
 import inkcommons_wayland as app  # noqa: E402
@@ -201,6 +202,81 @@ def entry_shows_panel():
     if editor_state.get("focus") != "entry" or not ink.panel.get_mapped() or ink.session.sensitive:
         return False
     check(editor_state.get("password_length") == 0, "nothing was inserted into the password field")
+    check(not panel_settings.path().exists(), "no panel settings are written before a change")
+    width, height = output_size()
+    panel = ink.panel.get_allocation()
+    grip = ink.panel.grip.get_allocation()
+    # The handle is on the panel's free (top) edge; drag it up and outwards.
+    x = width // 2 + 150
+    y = height - panel_module.MARGIN - panel.height + grip.y + grip.height // 2
+    expected["size"] = (panel.width + 80, panel.height + 60)
+    pointer.move(x, y)
+    pointer.button(True)
+    for i in range(1, 11):
+        pointer.move(x + 4 * i, y - 6 * i)
+    pointer.button(False)
+    return True
+
+
+def near(size, target):
+    return all(abs(a - b) <= 2 for a, b in zip(size, target))
+
+
+@step
+def resized():
+    size = (ink.panel.get_allocated_width(), ink.panel.get_allocated_height())
+    if not near(size, expected["size"]) or not panel_settings.path().exists():
+        return False
+    saved = panel_settings.load()
+    check(True, "dragging the handle resized the panel to %s" % (size,))
+    check(saved["edge"] == "bottom" and near((saved["width"], saved["height"]), size),
+          "the new size was saved: %s" % saved)
+    ink.panel.move_edge.clicked()
+    return True
+
+
+@step
+def moved_to_top():
+    if panel_settings.load()["edge"] != "top":
+        return False
+    children = ink.panel.box.get_children()
+    check(ink.panel.layer.get_anchor(ink.panel, ink.panel.layer.Edge.TOP)
+          and not ink.panel.layer.get_anchor(ink.panel, ink.panel.layer.Edge.BOTTOM),
+          "the panel moved to the top edge and saved it")
+    check(children.index(ink.panel.grip) > children.index(ink.panel.status),
+          "the resize handle moved to the panel's lower edge")
+    # Settings apply to the next panel: the saved size and edge are restored.
+    restored = panel_module.WritingPanel(ink)
+    check(restored.box.get_size_request() == (panel_settings.load()["width"], panel_settings.load()["height"])
+          and restored.layer.get_anchor(restored, restored.layer.Edge.TOP), "a new panel restores them")
+    restored.destroy()
+    return True
+
+
+@step
+def shrink_at_top():
+    grip = ink.panel.grip.get_allocation()
+    if grip.y < ink.panel.get_allocated_height() // 2:
+        return False  # Not laid out with the handle at the bottom yet.
+    width, _height = output_size()
+    size = (ink.panel.get_allocated_width(), ink.panel.get_allocated_height())
+    x, y = width // 2 - 150, panel_module.MARGIN + grip.y + grip.height // 2
+    expected["size"] = (size[0] - 60, size[1] - 40)
+    pointer.move(x, y)
+    pointer.button(True)
+    for i in range(1, 11):
+        pointer.move(x + 3 * i, y - 4 * i)
+    pointer.button(False)
+    return True
+
+
+@step
+def shrunk():
+    size = (ink.panel.get_allocated_width(), ink.panel.get_allocated_height())
+    saved = panel_settings.load()
+    if not near(size, expected["size"]) or not near((saved["width"], saved["height"]), size):
+        return False
+    check(saved["edge"] == "top", "dragging the handle towards the top edge shrank the panel to %s" % (size,))
     return True
 
 

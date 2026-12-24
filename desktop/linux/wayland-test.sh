@@ -9,6 +9,8 @@ RUNTIME=$(mktemp -d)
 trap 'kill "$sway_pid" 2>/dev/null || true; rm -rf "$RUNTIME"' EXIT
 chmod 700 "$RUNTIME"
 export XDG_RUNTIME_DIR="$RUNTIME" WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+# Panel settings are written here, never to the user's configuration.
+export XDG_CONFIG_HOME="$RUNTIME/config-home"
 unset WAYLAND_DISPLAY DISPLAY SWAYSOCK
 cat > "$RUNTIME/config" <<'CONFIG'
 output * resolution 1280x800
