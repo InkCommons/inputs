@@ -63,11 +63,16 @@ class WritingPanel(Gtk.Window):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         box.set_border_width(8)
         self.add(box)
+        top = Gtk.Box(spacing=5)
         self.candidates = Gtk.Box(spacing=4)
         candidate_scroll = Gtk.ScrolledWindow()
         candidate_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
         candidate_scroll.add(self.candidates)
-        box.pack_start(candidate_scroll, False, False, 0)
+        top.pack_start(candidate_scroll, True, True, 0)
+        self.backspace = self.key("⌫", "Delete", "Delete the selection or the character before the cursor",
+                                  owner.backspace)
+        top.pack_end(self.backspace, False, False, 0)
+        box.pack_start(top, False, False, 0)
         self.canvas = Gtk.DrawingArea()
         self.canvas.set_size_request(500, 180)
         self.canvas.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.POINTER_MOTION_MASK)
@@ -116,10 +121,15 @@ class WritingPanel(Gtk.Window):
         self.eraser_hold = Gtk.GestureLongPress.new(self.eraser)
         self.eraser_hold.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.eraser_hold.connect("pressed", self.show_eraser_menu)
-        space = Gtk.Button(label="Space")
-        space.set_can_focus(False); space.set_size_request(180, -1)
-        space.connect("clicked", lambda _button: owner.insert_space())
-        controls.set_center_widget(space)
+        separators = Gtk.Box(spacing=4)
+        self.space = self.key("Space", "Space", "Insert a space", owner.insert_space)
+        self.space.set_size_request(180, -1)
+        separators.pack_start(self.space, False, False, 0)
+        self.line_break = self.key("↵", "Insert line break", "Insert a line break in the active text field",
+                                   owner.insert_line_break)
+        self.line_break.set_size_request(44, -1)
+        separators.pack_start(self.line_break, False, False, 0)
+        controls.set_center_widget(separators)
         recognize = Gtk.Button(label="Recognize")
         recognize.set_can_focus(False); recognize.connect("clicked", lambda _button: owner.recognize())
         controls.pack_end(recognize, False, False, 0)
@@ -140,6 +150,16 @@ class WritingPanel(Gtk.Window):
         self.web.set_opacity(0.0)
         box.pack_start(self.web, False, False, 0)
         self.connect("delete-event", lambda *_: (self.hide(), True)[1])
+
+    @staticmethod
+    def key(label, name, tooltip, action):
+        """A button that acts on the text field and never takes the focus."""
+        button = Gtk.Button(label=label)
+        button.set_can_focus(False)
+        button.set_tooltip_text(tooltip)
+        button.get_accessible().set_name(name)
+        button.connect("clicked", lambda _button: action())
+        return button
 
     def toggle_edge(self):
         bottom = self.layer.get_anchor(self, self.layer.Edge.BOTTOM)
